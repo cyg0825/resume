@@ -48,7 +48,10 @@ export async function exportResumePdf(element, fileName = '个人简历') {
       backgroundColor: bgColor,
       scale: 2,
       scrollY: 0,
-      windowWidth: element.scrollWidth
+      // 克隆文档的视口宽：html2canvas 用它给克隆 iframe 定宽，页面断点按它求值。
+      // 导出宽（.resume-main 固定 750px）低于双栏断点，不能再用 element.scrollWidth，
+      // 否则截图态会退回单栏、而坐标是在双栏下测量的，切片会错位
+      windowWidth: Math.max(element.scrollWidth, 1200)
     })
 
     const rootRect = element.getBoundingClientRect()
@@ -82,7 +85,7 @@ export async function exportResumePdf(element, fileName = '个人简历') {
   const pageWidth = pdf.internal.pageSize.getWidth()
   const pageHeight = pdf.internal.pageSize.getHeight()
 
-  // 注意：rootWidth 必须使用导出态（1080px 固定宽）下测量的值，
+  // 注意：rootWidth 必须使用导出态（固定 750px 宽）下测量的值，
   // 此时 pdf-exporting 类已移除、页面恢复网页态，不能再读 element 实时宽度
   const scale = canvas.width / rootWidthPx
   const mmPerPx = (pageWidth - 2 * PAGE_MARGIN_MM) / rootWidthPx

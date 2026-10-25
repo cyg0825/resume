@@ -231,13 +231,7 @@ function levelClass(level) {
 }
 
 .pdf-exporting .honor-title {
-  font-size: 12px;
   line-height: 1.35;
   -webkit-line-clamp: 2;
-}
-
-.pdf-exporting .honor-body :deep(.el-tag) {
-  transform: scale(0.9);
-  transform-origin: left center;
 }
 </style>

@@ -18,6 +18,9 @@ pnpm-debug.log*
 /uploads.tar.gz
 /resume_data.sql
 /resume_dump.sql
+/resume.sql
+# H2 导出的 MySQL 脚本含真实简历内容，只留在本地
+/tools/h2-mysql/out/
 
 # ---- 环境变量（防止提交真实 API Key / 密码） ----
 .env

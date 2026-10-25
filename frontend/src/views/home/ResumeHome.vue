@@ -764,21 +764,36 @@ onUnmounted(() => {
   }
 }
 
-/* PDF 导出：固定桌面设计宽，保证双栏比例与网格列数不受导出时窗口宽度影响 */
+/* PDF 导出：固定导出宽，保证双栏比例与网格列数不受窗口宽度影响。
+   750px 是尺寸基准——整个导出宽映射到 A4 内容宽（210-14=196mm），
+   1CSS px ≈ 0.261mm，与屏幕 96dpi 的 0.265mm 基本一致，即纸上字号≈屏幕上看到的大小
+   （12px 正文 ≈ 8.9pt，17px 板块标题 ≈ 12.6pt）。
+   导出宽每加一分，纸上字号就小一档（原 1080px 时正文缩到 6pt，打印看不清）。
+   一页装不下由 pdf.js 顺延到下一页，不再靠缩字压页。 */
 .pdf-exporting .resume-main {
-  width: 1080px;
+  width: 750px;
   max-width: none;
+  padding: 0 12px;
 }
 
-/* PDF 导出：保持左右双栏（左：信息/技能/教育，右：评价/经历/荣誉），间距收紧以压缩页数 */
+/* PDF 导出：保持左右双栏（左：信息/技能/教育，右：评价/经历/荣誉），间距收紧以压缩页数。
+   显式写 display：窄屏断点会把两栏容器改成 flex/display:contents，
+   而截图用的克隆文档视口固定在双栏断点之上，两侧布局必须一致否则切片坐标失准 */
 .pdf-exporting .resume-layout {
-  grid-template-columns: 290px minmax(0, 1fr);
-  gap: 10px;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 8px;
 }
 
 .pdf-exporting .side-column {
+  display: flex;
+  flex-direction: column;
   position: static;
   gap: 6px;
+}
+
+.pdf-exporting .content-column {
+  display: block;
 }
 
 .pdf-exporting .section-gap {

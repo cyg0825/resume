@@ -241,14 +241,9 @@ function formatPeriod(start, end) {
   gap: 6px;
 }
 
-.pdf-exporting .company {
-  font-size: 13.5px;
-}
-
 .pdf-exporting .desc {
   margin-top: 4px;
-  font-size: 12px;
-  line-height: 1.55;
+  line-height: 1.6;
 }
 
 .pdf-exporting .tech-list {

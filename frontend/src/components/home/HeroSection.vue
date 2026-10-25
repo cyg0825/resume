@@ -23,9 +23,15 @@
         </p>
         <p v-if="profile.slogan" class="slogan">{{ profile.slogan }}</p>
         <div class="info-list">
+          <a v-if="profile.phone" :href="`tel:${profile.phone}`" class="info-item" title="电话">
+            <el-icon><Phone /></el-icon><span>{{ profile.phone }}</span>
+          </a>
           <a v-if="profile.email" :href="`mailto:${profile.email}`" class="info-item" title="邮箱">
             <el-icon><Message /></el-icon><span>{{ profile.email }}</span>
           </a>
+          <span v-if="profile.wechat" class="info-item" title="微信">
+            <el-icon><ChatDotRound /></el-icon><span>{{ profile.wechat }}</span>
+          </span>
           <span v-if="profile.address" class="info-item" title="所在地">
             <el-icon><Location /></el-icon><span>{{ profile.address }}</span>
           </span>
@@ -163,17 +169,9 @@ defineProps({
   font-size: 13px;
 }
 
-/* ========== PDF 导出：保持竖向信息卡，尺寸微调 ========== */
+/* ========== PDF 导出：保持竖向信息卡，仅收紧留白（字号沿用网页值） ========== */
 .pdf-exporting .hero {
   padding: 16px 14px;
-}
-
-.pdf-exporting .avatar-img {
-  width: 86px;
-}
-
-.pdf-exporting .name {
-  font-size: 21px;
 }
 
 /* ========== 窄屏：卡片全宽，头像稍大 ========== */

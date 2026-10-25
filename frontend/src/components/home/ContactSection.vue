@@ -2,6 +2,21 @@
   <section class="section-block" id="contact">
     <h2 class="section-title"><el-icon><Promotion /></el-icon>联系我</h2>
     <div v-if="hasContact" class="contact-grid">
+      <a v-if="profile.phone" :href="`tel:${profile.phone}`" class="contact-card">
+        <span class="contact-icon"><el-icon><Phone /></el-icon></span>
+        <span class="contact-name">{{ profile.phone }}</span>
+        <el-icon class="contact-arrow"><TopRight /></el-icon>
+      </a>
+      <a v-if="profile.email" :href="`mailto:${profile.email}`" class="contact-card">
+        <span class="contact-icon"><el-icon><Message /></el-icon></span>
+        <span class="contact-name">邮箱</span>
+        <el-icon class="contact-arrow"><TopRight /></el-icon>
+      </a>
+      <div v-if="profile.wechat" class="contact-card" @click="copyWechat">
+        <span class="contact-icon"><el-icon><ChatDotRound /></el-icon></span>
+        <span class="contact-name">{{ profile.wechat }}</span>
+        <el-icon class="contact-arrow"><DocumentCopy /></el-icon>
+      </div>
       <a v-if="profile.github" :href="profile.github" target="_blank" rel="noopener" class="contact-card">
         <span class="contact-icon"><el-icon><Link /></el-icon></span>
         <span class="contact-name">GitHub</span>
@@ -23,6 +38,7 @@
 
 <script setup>
 import { computed } from 'vue'
+import { ElMessage } from 'element-plus'
 
 const props = defineProps({
   profile: { type: Object, required: true }
@@ -30,8 +46,24 @@ const props = defineProps({
 
 const hasContact = computed(() => {
   const p = props.profile || {}
-  return Boolean(p.github || p.gitee || p.csdn)
+  return Boolean(p.phone || p.email || p.wechat || p.github || p.gitee || p.csdn)
 })
+
+async function copyWechat() {
+  if (!props.profile?.wechat) return
+  try {
+    await navigator.clipboard.writeText(props.profile.wechat)
+    ElMessage.success('微信号已复制到剪贴板')
+  } catch {
+    const ta = document.createElement('textarea')
+    ta.value = props.profile.wechat
+    document.body.appendChild(ta)
+    ta.select()
+    document.execCommand('copy')
+    document.body.removeChild(ta)
+    ElMessage.success('微信号已复制到剪贴板')
+  }
+}
 </script>
 
 <style scoped>

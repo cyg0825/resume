@@ -190,7 +190,6 @@ const groups = computed(() => {
 
 .pdf-exporting .group-title {
   margin-bottom: 7px;
-  font-size: 13px;
 }
 
 .pdf-exporting .skill-list {
@@ -210,7 +209,6 @@ const groups = computed(() => {
 
 .pdf-exporting .skill-label {
   margin-bottom: 0;
-  font-size: 12px;
   line-height: 1.4;
 }
 
