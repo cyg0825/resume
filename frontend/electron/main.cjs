@@ -59,7 +59,7 @@ function startBackend() {
         UPLOAD_DIR: uploadDir,
         SPRING_DATASOURCE_URL:
           'jdbc:h2:file:' + path.join(appDataDir, 'data', 'resume') +
-          ';MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;AUTO_RECONNECT=TRUE'
+          ';MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;AUTO_RECONNECT=TRUE;NON_KEYWORDS=USER'
       }
     })
 

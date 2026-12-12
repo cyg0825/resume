@@ -18,7 +18,7 @@ spring:
     driver-class-name: org.h2.Driver
     # H2 持久化模式：数据文件落在 ./data/resume.mv.db，重启不丢失
     # MODE=MySQL 启用 MySQL 兼容语法；DATABASE_TO_LOWER 让表名/列名统一小写避免大小写敏感
-    url: jdbc:h2:file:${H2_DATA_DIR:./data}/resume;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;AUTO_RECONNECT=TRUE
+    url: jdbc:h2:file:${H2_DATA_DIR:./data}/resume;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;AUTO_RECONNECT=TRUE;NON_KEYWORDS=USER
     username: ${H2_USERNAME:sa}
     password: ${H2_PASSWORD:}
   # 注意：schema.sql 开头是 DROP TABLE，data.sql 会写入种子数据。
