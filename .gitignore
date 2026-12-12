@@ -8,6 +8,7 @@ backend/target/
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/
+frontend/release/
 npm-debug.log*
 # 根目录部署包
 /dist.zip
@@ -17,6 +18,7 @@ npm-debug.log*
 
 # ---- H2 本地数据库 ----
 backend/data/
+/data/
 
 # ---- 上传文件与本地配置 ----
 backend/uploads/

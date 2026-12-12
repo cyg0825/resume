@@ -10,15 +10,21 @@
       </div>
       <div class="toolbar-actions">
         <span v-if="versionId" class="version-chip">预览版本 #{{ versionId }}</span>
-        <el-button text :loading="exporting" @click="handleExport">
-          <el-icon><Download /></el-icon>导出 PDF
-        </el-button>
-        <el-button text @click="cycleTheme">
-          <el-icon><Brush /></el-icon>{{ currentThemeLabel }}
-        </el-button>
-        <el-button v-if="isAdmin" text @click="router.push('/admin/dashboard')">
-          <el-icon><Setting /></el-icon>管理后台
-        </el-button>
+        <el-tooltip content="导出 PDF" placement="bottom">
+          <el-button text :loading="exporting" @click="handleExport">
+            <el-icon><Download /></el-icon>
+          </el-button>
+        </el-tooltip>
+        <el-tooltip :content="`切换主题 · 当前：${currentThemeLabel}`" placement="bottom">
+          <el-button text @click="cycleTheme">
+            <el-icon><Brush /></el-icon>
+          </el-button>
+        </el-tooltip>
+        <el-tooltip :content="isAdmin ? '进入管理后台' : '登录后台'" placement="bottom">
+          <el-button text @click="goAdmin">
+            <el-icon><Setting /></el-icon>
+          </el-button>
+        </el-tooltip>
       </div>
     </header>
 
@@ -203,6 +209,10 @@ function getSessionId() {
 function cycleTheme() {
   const index = THEMES.findIndex((item) => item.value === current.value)
   applyTheme(THEMES[(index + 1) % THEMES.length].value)
+}
+
+function goAdmin() {
+  router.push(isAdmin.value ? '/admin/dashboard' : '/login')
 }
 
 async function handleExport() {
