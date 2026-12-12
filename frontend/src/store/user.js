@@ -1,41 +1,45 @@
 import { defineStore } from 'pinia'
-import { login as loginApi, logout as logoutApi } from '@/api'
+import { api } from '@/api'
+
+function read(key) {
+  return localStorage.getItem(key) || ''
+}
 
 export const useUserStore = defineStore('user', {
   state: () => ({
-    token: localStorage.getItem('token') || '',
-    username: localStorage.getItem('username') || '',
-    nickname: localStorage.getItem('nickname') || ''
+    token: read('token'),
+    username: read('username'),
+    nickname: read('nickname'),
+    avatar: read('avatar')
   }),
   getters: {
-    isLoggedIn: (state) => !!state.token
+    isLogged: (state) => Boolean(state.token)
   },
   actions: {
-    async login(loginForm) {
-      const res = await loginApi(loginForm)
-      const { token, username, nickname } = res.data
-      this.token = token
-      this.username = username
-      this.nickname = nickname || username
-      localStorage.setItem('token', token)
-      localStorage.setItem('username', username)
-      localStorage.setItem('nickname', nickname || username)
+    setAuth(data = {}) {
+      this.token = data.token || ''
+      this.username = data.username || ''
+      this.nickname = data.nickname || this.username
+      this.avatar = data.avatar || ''
+      localStorage.setItem('token', this.token)
+      localStorage.setItem('username', this.username)
+      localStorage.setItem('nickname', this.nickname)
+      if (this.avatar) localStorage.setItem('avatar', this.avatar)
     },
-    async logout() {
-      try {
-        await logoutApi()
-      } catch (e) {
-        // 即使后端调用失败，前端也要清理登录态
-      }
-      this.reset()
+    async login(payload) {
+      const res = await api.auth.login(payload)
+      this.setAuth(res.data)
+      return res
     },
-    reset() {
+    logout() {
+      api.auth.logout().catch(() => {})
       this.token = ''
       this.username = ''
       this.nickname = ''
-      localStorage.removeItem('token')
-      localStorage.removeItem('username')
-      localStorage.removeItem('nickname')
+      this.avatar = ''
+      ;['token', 'username', 'nickname', 'avatar', 'currentVersionId'].forEach((key) => {
+        localStorage.removeItem(key)
+      })
     }
   }
 })

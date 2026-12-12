@@ -1,22 +1,7 @@
 <template>
   <section class="section-block" id="contact">
-    <h2 class="section-title"><el-icon><Promotion /></el-icon>联系我</h2>
-    <div v-if="hasContact" class="contact-grid">
-      <a v-if="profile.phone" :href="`tel:${profile.phone}`" class="contact-card">
-        <span class="contact-icon"><el-icon><Phone /></el-icon></span>
-        <span class="contact-name">{{ profile.phone }}</span>
-        <el-icon class="contact-arrow"><TopRight /></el-icon>
-      </a>
-      <a v-if="profile.email" :href="`mailto:${profile.email}`" class="contact-card">
-        <span class="contact-icon"><el-icon><Message /></el-icon></span>
-        <span class="contact-name">邮箱</span>
-        <el-icon class="contact-arrow"><TopRight /></el-icon>
-      </a>
-      <div v-if="profile.wechat" class="contact-card" @click="copyWechat">
-        <span class="contact-icon"><el-icon><ChatDotRound /></el-icon></span>
-        <span class="contact-name">{{ profile.wechat }}</span>
-        <el-icon class="contact-arrow"><DocumentCopy /></el-icon>
-      </div>
+    <h2 class="section-title"><el-icon><Link /></el-icon>在线链接</h2>
+    <div v-if="hasLinks" class="contact-grid">
       <a v-if="profile.github" :href="profile.github" target="_blank" rel="noopener" class="contact-card">
         <span class="contact-icon"><el-icon><Link /></el-icon></span>
         <span class="contact-name">GitHub</span>
@@ -33,37 +18,21 @@
         <el-icon class="contact-arrow"><TopRight /></el-icon>
       </a>
     </div>
+    <p v-else class="contact-empty">暂未填写主页链接</p>
   </section>
 </template>
 
 <script setup>
 import { computed } from 'vue'
-import { ElMessage } from 'element-plus'
 
 const props = defineProps({
   profile: { type: Object, required: true }
 })
 
-const hasContact = computed(() => {
+const hasLinks = computed(() => {
   const p = props.profile || {}
-  return Boolean(p.phone || p.email || p.wechat || p.github || p.gitee || p.csdn)
+  return Boolean(p.github || p.gitee || p.csdn)
 })
-
-async function copyWechat() {
-  if (!props.profile?.wechat) return
-  try {
-    await navigator.clipboard.writeText(props.profile.wechat)
-    ElMessage.success('微信号已复制到剪贴板')
-  } catch {
-    const ta = document.createElement('textarea')
-    ta.value = props.profile.wechat
-    document.body.appendChild(ta)
-    ta.select()
-    document.execCommand('copy')
-    document.body.removeChild(ta)
-    ElMessage.success('微信号已复制到剪贴板')
-  }
-}
 </script>
 
 <style scoped>
@@ -78,7 +47,7 @@ async function copyWechat() {
   align-items: center;
   gap: 11px;
   padding: 13px 15px;
-  background: linear-gradient(180deg, var(--color-surface), var(--color-bg-soft));
+  background: var(--color-card);
   border: 1px solid var(--color-border);
   border-radius: 12px;
   color: var(--color-text);
@@ -101,7 +70,7 @@ a.contact-card:hover {
   justify-content: center;
   color: #fff;
   font-size: 18px;
-  background: linear-gradient(135deg, var(--color-primary-dark), var(--color-primary-light));
+  background: var(--color-primary);
   box-shadow: 0 6px 14px color-mix(in srgb, var(--color-primary) 30%, transparent);
 }
 
@@ -124,5 +93,14 @@ a.contact-card:hover {
   opacity: 1;
   transform: translateX(0);
   color: var(--color-primary);
+}
+
+.contact-empty {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px dashed var(--color-border);
+  border-radius: 10px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
 }
 </style>

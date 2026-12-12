@@ -1,22 +1,95 @@
 package com.example.resume.dto;
 
-import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
-import lombok.Data;
+import lombok.Generated;
 
-@Data
-@Schema(description = "AI 问答请求")
 public class AiChatRequest {
+   private String sessionId;
+   @NotBlank(
+      message = "问题不能为空"
+   )
+   private String question;
+   private Long versionId;
 
-    @Schema(description = "会话 ID，由前端生成并持久化，用于串联多轮对话上下文；不传则由服务端生成",
-            example = "1758360000000-ab12cd34")
-    private String sessionId;
+   @Generated
+   public String getSessionId() {
+      return this.sessionId;
+   }
 
-    @Schema(description = "访客提问内容", example = "技能栈有哪些？",
-            requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotBlank(message = "问题不能为空")
-    private String question;
+   @Generated
+   public String getQuestion() {
+      return this.question;
+   }
 
-    @Schema(description = "基于哪个简历版本回答，不传使用默认版本", example = "1")
-    private Long versionId;
+   @Generated
+   public Long getVersionId() {
+      return this.versionId;
+   }
+
+   @Generated
+   public void setSessionId(final String sessionId) {
+      this.sessionId = sessionId;
+   }
+
+   @Generated
+   public void setQuestion(final String question) {
+      this.question = question;
+   }
+
+   @Generated
+   public void setVersionId(final Long versionId) {
+      this.versionId = versionId;
+   }
+
+   @Generated
+   @Override
+   public boolean equals(final Object o) {
+      if (o == this) {
+         return true;
+      } else if (!(o instanceof AiChatRequest other)) {
+         return false;
+      } else if (!other.canEqual(this)) {
+         return false;
+      } else {
+         Object this$versionId = this.getVersionId();
+         Object other$versionId = other.getVersionId();
+         if (this$versionId == null ? other$versionId == null : this$versionId.equals(other$versionId)) {
+            Object this$sessionId = this.getSessionId();
+            Object other$sessionId = other.getSessionId();
+            if (this$sessionId == null ? other$sessionId == null : this$sessionId.equals(other$sessionId)) {
+               Object this$question = this.getQuestion();
+               Object other$question = other.getQuestion();
+               return this$question == null ? other$question == null : this$question.equals(other$question);
+            } else {
+               return false;
+            }
+         } else {
+            return false;
+         }
+      }
+   }
+
+   @Generated
+   protected boolean canEqual(final Object other) {
+      return other instanceof AiChatRequest;
+   }
+
+   @Generated
+   @Override
+   public int hashCode() {
+      int PRIME = 59;
+      int result = 1;
+      Object $versionId = this.getVersionId();
+      result = result * 59 + ($versionId == null ? 43 : $versionId.hashCode());
+      Object $sessionId = this.getSessionId();
+      result = result * 59 + ($sessionId == null ? 43 : $sessionId.hashCode());
+      Object $question = this.getQuestion();
+      return result * 59 + ($question == null ? 43 : $question.hashCode());
+   }
+
+   @Generated
+   @Override
+   public String toString() {
+      return "AiChatRequest(sessionId=" + this.getSessionId() + ", question=" + this.getQuestion() + ", versionId=" + this.getVersionId() + ")";
+   }
 }

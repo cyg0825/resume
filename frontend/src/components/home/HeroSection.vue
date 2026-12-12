@@ -6,7 +6,7 @@
       <div class="avatar-wrap">
         <img
           v-if="profile.avatar"
-          :src="profile.avatar"
+          :src="assetUrl(profile.avatar)"
           :alt="profile.name || '头像'"
           class="avatar-img"
           fetchpriority="high"
@@ -21,7 +21,6 @@
         <p class="job-title">
           <el-icon><Aim /></el-icon>{{ profile.jobTitle || '欢迎来到我的个人主页' }}
         </p>
-        <p v-if="profile.slogan" class="slogan">{{ profile.slogan }}</p>
         <div class="info-list">
           <a v-if="profile.phone" :href="`tel:${profile.phone}`" class="info-item" title="电话">
             <el-icon><Phone /></el-icon><span>{{ profile.phone }}</span>
@@ -42,6 +41,8 @@
 </template>
 
 <script setup>
+import { assetUrl } from '@/utils/asset'
+
 defineProps({
   profile: { type: Object, required: true }
 })
@@ -130,13 +131,6 @@ defineProps({
   border: 1px solid rgba(255, 255, 255, 0.28);
 }
 
-.slogan {
-  margin: 0 0 8px;
-  font-size: 12px;
-  line-height: 1.6;
-  opacity: 0.85;
-}
-
 .info-list {
   display: flex;
   flex-direction: column;
@@ -169,9 +163,17 @@ defineProps({
   font-size: 13px;
 }
 
-/* ========== PDF 导出：保持竖向信息卡，仅收紧留白（字号沿用网页值） ========== */
+/* ========== PDF 导出：保持竖向信息卡，尺寸微调 ========== */
 .pdf-exporting .hero {
   padding: 16px 14px;
+}
+
+.pdf-exporting .avatar-img {
+  width: 86px;
+}
+
+.pdf-exporting .name {
+  font-size: 21px;
 }
 
 /* ========== 窄屏：卡片全宽，头像稍大 ========== */

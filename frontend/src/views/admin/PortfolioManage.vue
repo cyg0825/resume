@@ -1,305 +1,179 @@
 <template>
-  <div>
-    <el-card shadow="never" class="owner-bar">
-      <div class="owner-row">
-        <span class="owner-label">
-          <el-icon><User /></el-icon>&nbsp;作品归属人：
-        </span>
-        <el-select
-          v-model="currentOwner"
-          filterable
-          allow-create
-          default-first-option
-          placeholder="选择姓名，或直接输入新姓名后回车"
-          class="owner-select"
-          @change="loadList"
-        >
-          <el-option v-for="name in owners" :key="name" :label="name" :value="name" />
+  <div class="page">
+    <div class="page-heading">
+      <div><h2>作品集</h2><p>维护项目作品与展示链接</p></div>
+      <el-button type="primary" @click="openCreate">新增作品</el-button>
+    </div>
+
+    <section class="panel">
+      <div class="filter-row">
+        <span>归属人</span>
+        <el-select v-model="owner" size="small" clearable placeholder="全部" @change="load">
+          <el-option v-for="item in owners" :key="item" :label="item" :value="item" />
         </el-select>
-        <span class="owner-tip">同一人名下的所有简历版本共享这里的作品</span>
       </div>
-    </el-card>
+      <el-table :data="filteredList" size="small" v-loading="loading" empty-text="暂无作品">
+        <el-table-column prop="ownerName" label="归属人" width="110" />
+        <el-table-column prop="title" label="作品名称" min-width="160" />
+        <el-table-column label="封面" width="80">
+          <template #default="{ row }">
+            <img v-if="row.cover" :src="assetUrl(row.cover)" class="thumb" alt="作品封面" />
+            <span v-else>—</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="url" label="链接" min-width="180" show-overflow-tooltip />
+        <el-table-column prop="sort" label="排序" width="70" align="right" />
+        <el-table-column label="操作" width="120" fixed="right">
+          <template #default="{ row }">
+            <div class="row-actions">
+              <el-button link type="primary" size="small" @click="openEdit(row)">编辑</el-button>
+              <el-button link type="danger" size="small" @click="remove(row)">删除</el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
 
-    <el-card shadow="never" style="margin-top: 14px">
-      <template #header>
-        <div class="card-header">
-          <span>{{ currentOwner || '未选择归属人' }} 的作品集（{{ list.length }}）</span>
-          <el-button type="primary" :disabled="!currentOwner" @click="openDialog()">
-            <el-icon><Plus /></el-icon>&nbsp;新增作品
-          </el-button>
+    <el-dialog v-model="dialog" :title="editing ? '编辑作品' : '新增作品'" width="660px">
+      <el-form label-position="top" :model="form">
+        <div class="form-grid">
+          <el-form-item label="归属人">
+            <el-select v-model="form.ownerName" filterable allow-create default-first-option>
+              <el-option v-for="item in owners" :key="item" :label="item" :value="item" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="作品名称"><el-input v-model="form.title" /></el-form-item>
+          <el-form-item label="链接" class="span-2"><el-input v-model="form.url" placeholder="https://" /></el-form-item>
+          <el-form-item label="排序号"><el-input-number v-model="form.sort" :min="0" /></el-form-item>
         </div>
-      </template>
-
-      <el-row :gutter="16" v-loading="loading">
-        <el-col :xs="24" :sm="12" :lg="8" v-for="row in list" :key="row.id">
-          <el-card class="portfolio-card" shadow="hover">
-            <div class="cover">
-              <el-image v-if="row.cover" :src="row.cover" fit="cover" class="cover-img" />
-              <div v-else class="cover-empty">
-                <el-icon :size="36"><PictureFilled /></el-icon>
-              </div>
-            </div>
-            <h3 class="title">{{ row.title }}</h3>
-            <p class="desc">{{ row.description }}</p>
-            <div class="card-actions">
-              <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
-              <el-button link type="danger" @click="remove(row)">删除</el-button>
-            </div>
-          </el-card>
-        </el-col>
-        <el-col :span="24" v-if="!loading && !list.length">
-          <el-empty description="暂无作品" />
-        </el-col>
-      </el-row>
-    </el-card>
-
-    <el-dialog v-model="dialogVisible" :title="form.id ? '编辑作品' : '新增作品'" width="560px">
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
         <el-form-item label="封面图">
-          <el-upload
-            class="cover-uploader"
-            :show-file-list="false"
-            :http-request="handleUpload"
-            accept="image/*"
-          >
-            <el-image v-if="form.cover" :src="form.cover" fit="cover" class="cover-preview" />
-            <div v-else class="cover-upload-placeholder">
-              <el-icon :size="24"><Plus /></el-icon>
-              <span>上传封面</span>
-            </div>
-          </el-upload>
+          <div class="image-row">
+            <img v-if="form.cover" :src="assetUrl(form.cover)" alt="封面预览" />
+            <el-upload :show-file-list="false" :before-upload="uploadImage" accept="image/*">
+              <el-button size="small">上传封面</el-button>
+            </el-upload>
+          </div>
         </el-form-item>
-        <el-form-item label="标题" prop="title">
-          <el-input v-model="form.title" maxlength="100" />
-        </el-form-item>
-        <el-form-item label="项目链接">
-          <el-input v-model="form.url" placeholder="https://..." maxlength="255" />
-        </el-form-item>
-        <el-form-item label="排序">
-          <el-input-number v-model="form.sort" :min="0" :max="9999" />
-        </el-form-item>
-        <el-form-item label="项目描述">
-          <el-input v-model="form.description" type="textarea" :rows="4" />
-        </el-form-item>
+        <el-form-item label="描述"><el-input v-model="form.description" type="textarea" :rows="4" /></el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="save">确定</el-button>
+        <el-button @click="dialog = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submit">保存</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import {
-  getOwners,
-  getAdminPortfolios,
-  createPortfolio,
-  updatePortfolio,
-  deletePortfolio,
-  uploadFile
-} from '@/api'
+import { api } from '@/api'
+import { assetUrl } from '@/utils/asset'
 
+const list = ref([])
+const owners = ref([])
+const owner = ref('')
 const loading = ref(false)
 const saving = ref(false)
-const owners = ref([])
-const currentOwner = ref('')
-const list = ref([])
-const dialogVisible = ref(false)
-const formRef = ref()
+const dialog = ref(false)
+const editing = ref(false)
+const form = ref({})
 
-const emptyForm = () => ({
-  id: null,
-  title: '',
-  cover: '',
-  url: '',
-  description: '',
-  sort: 0
-})
-const form = reactive(emptyForm())
+const filteredList = computed(() =>
+  owner.value ? list.value.filter((item) => item.ownerName === owner.value) : list.value
+)
 
-const rules = {
-  title: [{ required: true, message: '请输入作品标题', trigger: 'blur' }]
+function emptyForm() {
+  return {
+    id: null,
+    ownerName: owner.value || owners.value[0] || '',
+    title: '',
+    cover: '',
+    url: '',
+    description: '',
+    sort: 0
+  }
 }
 
-async function loadOwners(selectName) {
-  const res = await getOwners()
-  owners.value = res.data || []
-  if (selectName) {
-    currentOwner.value = selectName
-  } else if (!currentOwner.value && owners.value.length) {
-    currentOwner.value = owners.value[0]
-  }
-  if (currentOwner.value) await loadList()
-}
-
-async function loadList() {
-  if (!currentOwner.value) {
-    list.value = []
-    return
-  }
-  currentOwner.value = currentOwner.value.trim()
+async function load() {
   loading.value = true
   try {
-    const res = await getAdminPortfolios(currentOwner.value)
-    list.value = res.data || []
+    const ownerRes = await api.owners.list()
+    owners.value = ownerRes.data || []
+    if (!owner.value && owners.value.length) owner.value = owners.value[0]
+    if (!owner.value) {
+      list.value = []
+      return
+    }
+    const portfolios = await api.portfolio.adminList(owner.value)
+    list.value = portfolios.data || []
   } finally {
     loading.value = false
   }
 }
 
-function openDialog(row) {
-  Object.assign(form, emptyForm(), row ? { ...row } : {})
-  dialogVisible.value = true
+function openCreate() {
+  editing.value = false
+  form.value = emptyForm()
+  dialog.value = true
 }
 
-async function handleUpload(option) {
-  try {
-    const res = await uploadFile(option.file)
-    form.cover = res.data.url
-    ElMessage.success('封面上传成功')
-  } catch (e) {
-    /* ignore */
-  }
+function openEdit(row) {
+  editing.value = true
+  form.value = { ...emptyForm(), ...row }
+  dialog.value = true
 }
 
-async function save() {
-  await formRef.value.validate()
+async function submit() {
   saving.value = true
   try {
-    if (form.id) {
-      await updatePortfolio({ ...form })
-    } else {
-      await createPortfolio({ ...form, ownerName: currentOwner.value })
-    }
-    ElMessage.success('保存成功')
-    dialogVisible.value = false
-    // 新增归属人后刷新候选列表并保持当前选中
-    await loadOwners(currentOwner.value)
+    if (editing.value) await api.portfolio.update(form.value)
+    else await api.portfolio.create(form.value)
+    dialog.value = false
+    ElMessage.success('已保存')
+    await load()
+  } catch (e) {
+    ElMessage.error(e.msg || '保存失败')
   } finally {
     saving.value = false
   }
 }
 
 async function remove(row) {
-  await ElMessageBox.confirm(`确定删除作品「${row.title}」吗？`, '提示', { type: 'warning' })
-  await deletePortfolio(row.id)
-  ElMessage.success('删除成功')
-  loadList()
+  try {
+    await ElMessageBox.confirm(`确认删除「${row.title}」吗？`, '提示', { type: 'warning' })
+    await api.portfolio.delete(row.id)
+    ElMessage.success('已删除')
+    await load()
+  } catch (e) {
+    if (e !== 'cancel' && e !== 'close') ElMessage.error(e.msg || '删除失败')
+  }
 }
 
-onMounted(() => loadOwners())
+async function uploadImage(file) {
+  try {
+    const res = await api.upload.image(file)
+    form.value.cover = res.data?.url || res.data?.path || ''
+    ElMessage.success('封面已上传')
+  } catch (e) {
+    ElMessage.error(e.msg || '上传失败')
+  }
+  return false
+}
+
+onMounted(load)
 </script>
 
 <style scoped>
-.owner-bar {
-  margin-bottom: 0;
-}
-
-.owner-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.owner-label {
-  font-size: 15px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-}
-
-.owner-select {
-  width: 280px;
-}
-
-.owner-tip {
-  font-size: 12px;
-  color: #94a3b8;
-}
-
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.portfolio-card {
-  margin-bottom: 16px;
-}
-
-.cover {
-  height: 160px;
-  border-radius: 8px;
-  overflow: hidden;
-  background: #f1f5f9;
-}
-
-.cover-img {
-  width: 100%;
-  height: 100%;
-}
-
-.cover-empty {
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #94a3b8;
-}
-
-.title {
-  margin: 12px 0 6px;
-  font-size: 16px;
-}
-
-.desc {
-  font-size: 13px;
-  color: #64748b;
-  line-height: 1.6;
-  min-height: 42px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.card-actions {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.cover-uploader {
-  width: 100%;
-}
-
-.cover-preview {
-  width: 260px;
-  height: 150px;
-  border-radius: 8px;
-  display: block;
-}
-
-.cover-upload-placeholder {
-  width: 260px;
-  height: 150px;
-  border: 1px dashed #c0c4cc;
-  border-radius: 8px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: #909399;
-  cursor: pointer;
-}
-
-.cover-upload-placeholder:hover {
-  border-color: #2563eb;
-  color: #2563eb;
-}
+.page { display: flex; flex-direction: column; gap: 16px; }
+.page-heading { display: flex; align-items: flex-end; justify-content: space-between; }
+h2 { font-size: 20px; }
+.page-heading p { margin: 4px 0 0; color: var(--color-text-secondary); font-size: 12px; }
+.panel { padding: 6px 12px 12px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-card); }
+.filter-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; color: var(--color-text-secondary); font-size: 12px; }
+.thumb { width: 44px; height: 32px; object-fit: cover; border-radius: 5px; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+.span-2 { grid-column: 1 / -1; }
+.image-row { display: flex; align-items: center; gap: 12px; }
+.image-row img { width: 96px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--color-border); }
 </style>

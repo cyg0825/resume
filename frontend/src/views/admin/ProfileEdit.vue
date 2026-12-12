@@ -1,235 +1,101 @@
 <template>
-  <div>
-    <VersionBar v-model="currentVersionId" :versions="versions" />
+  <div class="page">
+    <div class="page-heading">
+      <div><h2>基本信息</h2><p>姓名、联系方式与个人介绍</p></div>
+      <el-button type="primary" :loading="saving" @click="save">保存修改</el-button>
+    </div>
 
-    <el-card shadow="never" v-loading="loading">
-      <el-form
-        ref="formRef"
-        :model="form"
-        label-width="100px"
-        style="max-width: 780px"
-        @submit.prevent
-      >
-        <el-form-item label="头像">
-          <el-upload
-            class="avatar-uploader"
-            :show-file-list="false"
-            :http-request="handleUpload"
-            accept="image/*"
-          >
-            <div class="avatar-box">
-              <el-avatar v-if="form.avatar" :size="90" :src="form.avatar" />
-              <div v-else class="avatar-placeholder">
-                <el-icon :size="24"><Plus /></el-icon>
-              </div>
-              <el-tooltip v-if="form.avatar" content="删除头像" placement="top">
-                <span class="avatar-delete" @click.stop="removeAvatar">
-                  <el-icon :size="16"><CircleCloseFilled /></el-icon>
-                </span>
-              </el-tooltip>
-            </div>
+    <section class="panel">
+      <div class="avatar-row">
+        <div class="avatar-preview">
+          <img v-if="form.avatar" :src="assetUrl(form.avatar)" alt="头像预览" />
+          <el-icon v-else><UserFilled /></el-icon>
+        </div>
+        <div>
+          <strong>头像</strong>
+          <p>建议 3:4 竖版照片，上传后自动保存到服务端。</p>
+          <el-upload :show-file-list="false" :before-upload="uploadAvatar" accept="image/*">
+            <el-button size="small">上传头像</el-button>
           </el-upload>
-          <div class="upload-tip">点击上传头像（建议正方形，jpg/png/webp）</div>
-        </el-form-item>
+        </div>
+      </div>
 
-        <el-form-item label="姓名">
-          <el-input v-model="form.name" placeholder="请输入姓名" maxlength="50" />
-        </el-form-item>
-        <el-form-item label="职位">
-          <el-input v-model="form.jobTitle" placeholder="如：软件测试工程师" maxlength="100" />
-        </el-form-item>
-        <el-form-item label="一句话简介">
-          <el-input v-model="form.slogan" placeholder="一句话介绍自己" maxlength="255" />
-        </el-form-item>
-        <el-form-item label="邮箱">
-          <el-input v-model="form.email" maxlength="100" />
-        </el-form-item>
-        <el-form-item label="电话">
-          <el-input v-model="form.phone" maxlength="20" />
-        </el-form-item>
-        <el-form-item label="微信">
-          <el-input v-model="form.wechat" maxlength="50" />
-        </el-form-item>
-        <el-form-item label="GitHub">
-          <el-input v-model="form.github" placeholder="https://github.com/xxx" maxlength="255" />
-        </el-form-item>
-        <el-form-item label="Gitee">
-          <el-input v-model="form.gitee" placeholder="https://gitee.com/xxx" maxlength="255" />
-        </el-form-item>
-        <el-form-item label="CSDN">
-          <el-input v-model="form.csdn" placeholder="https://blog.csdn.net/xxx" maxlength="255" />
-        </el-form-item>
-        <el-form-item label="所在地">
-          <el-input v-model="form.address" maxlength="100" />
-        </el-form-item>
-        <el-form-item label="个人评价">
-          <el-input
-            v-model="form.about"
-            type="textarea"
-            :rows="6"
-            placeholder="详细介绍你的背景、优势与求职意向"
-          />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" :loading="saving" @click="save">保存修改</el-button>
-          <el-button @click="loadProfile">重置</el-button>
+      <el-form label-position="top" class="profile-form">
+        <div class="form-grid">
+          <el-form-item label="姓名"><el-input v-model="form.name" /></el-form-item>
+          <el-form-item label="职位 / 求职意向"><el-input v-model="form.jobTitle" /></el-form-item>
+          <el-form-item label="一句话标语" class="span-2"><el-input v-model="form.slogan" /></el-form-item>
+          <el-form-item label="邮箱"><el-input v-model="form.email" /></el-form-item>
+          <el-form-item label="电话"><el-input v-model="form.phone" /></el-form-item>
+          <el-form-item label="微信"><el-input v-model="form.wechat" /></el-form-item>
+          <el-form-item label="所在地"><el-input v-model="form.address" /></el-form-item>
+          <el-form-item label="GitHub" class="span-2"><el-input v-model="form.github" /></el-form-item>
+          <el-form-item label="Gitee" class="span-2"><el-input v-model="form.gitee" /></el-form-item>
+          <el-form-item label="CSDN" class="span-2"><el-input v-model="form.csdn" /></el-form-item>
+        </div>
+        <el-form-item label="关于我">
+          <el-input v-model="form.about" type="textarea" :rows="7" placeholder="用几段话介绍自己…" />
         </el-form-item>
       </el-form>
-    </el-card>
+    </section>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { CircleCloseFilled } from '@element-plus/icons-vue'
-import { getProfile, updateProfile, uploadFile } from '@/api'
+import { onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { api } from '@/api'
+import { assetUrl } from '@/utils/asset'
 import { useVersionScope } from '@/composables/useVersionScope'
-import VersionBar from '@/components/admin/VersionBar.vue'
 
-const { versions, currentVersionId } = useVersionScope()
-const loading = ref(false)
+const { currentVersionId } = useVersionScope()
+const form = ref({})
 const saving = ref(false)
-const formRef = ref()
 
-const form = reactive({
-  id: null,
-  versionId: null,
-  name: '',
-  jobTitle: '',
-  slogan: '',
-  avatar: '',
-  email: '',
-  phone: '',
-  wechat: '',
-  github: '',
-  gitee: '',
-  csdn: '',
-  address: '',
-  about: ''
-})
-
-async function loadProfile() {
+async function load() {
   if (!currentVersionId.value) return
-  loading.value = true
-  try {
-    const res = await getProfile(currentVersionId.value)
-    Object.assign(form, {
-      id: null,
-      versionId: currentVersionId.value,
-      name: '',
-      jobTitle: '',
-      slogan: '',
-      avatar: '',
-      email: '',
-      phone: '',
-      wechat: '',
-      github: '',
-      gitee: '',
-      csdn: '',
-      address: '',
-      about: '',
-      ...res.data
-    })
-    form.versionId = currentVersionId.value
-  } finally {
-    loading.value = false
-  }
-}
-
-async function handleUpload(option) {
-  try {
-    const res = await uploadFile(option.file)
-    form.avatar = res.data.url
-    ElMessage.success('头像上传成功')
-  } catch (e) {
-    /* 错误提示已由拦截器处理 */
-  }
-}
-
-async function removeAvatar() {
-  try {
-    await ElMessageBox.confirm('确定删除当前头像吗？删除后需点击"保存修改"生效。', '提示', {
-      type: 'warning',
-      confirmButtonText: '删除',
-      cancelButtonText: '取消'
-    })
-  } catch (e) {
-    return
-  }
-  form.avatar = ''
-  ElMessage.success('已移除头像，请点击"保存修改"')
+  const res = await api.profile.get(currentVersionId.value)
+  form.value = { ...(res.data || {}), versionId: currentVersionId.value }
 }
 
 async function save() {
   saving.value = true
   try {
-    form.versionId = currentVersionId.value
-    const payload = { ...form }
-    if (!payload.avatar) payload.avatar = null
-    await updateProfile(payload)
-    ElMessage.success('保存成功')
-    loadProfile()
+    await api.profile.update(form.value)
+    ElMessage.success('基本信息已保存')
+  } catch (e) {
+    ElMessage.error(e.msg || '保存失败')
   } finally {
     saving.value = false
   }
 }
 
-watch(currentVersionId, () => loadProfile(), { immediate: false })
+async function uploadAvatar(file) {
+  try {
+    const res = await api.upload.image(file)
+    form.value.avatar = res.data?.url || res.data?.path || ''
+    ElMessage.success('头像已上传')
+  } catch (e) {
+    ElMessage.error(e.msg || '上传失败')
+  }
+  return false
+}
+
+onMounted(load)
+watch(currentVersionId, load)
 </script>
 
 <style scoped>
-.avatar-uploader {
-  cursor: pointer;
-}
-
-.avatar-box {
-  position: relative;
-  width: 90px;
-  height: 90px;
-}
-
-.avatar-delete {
-  position: absolute;
-  top: -7px;
-  right: -7px;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--el-color-danger);
-  color: #fff;
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
-  transition: transform 0.15s ease;
-}
-
-.avatar-delete:hover {
-  transform: scale(1.12);
-}
-
-.avatar-placeholder {
-  width: 90px;
-  height: 90px;
-  border: 1px dashed #c0c4cc;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #909399;
-  transition: border-color 0.2s;
-}
-
-.avatar-placeholder:hover {
-  border-color: #2563eb;
-  color: #2563eb;
-}
-
-.upload-tip {
-  font-size: 12px;
-  color: #94a3b8;
-  margin-left: 14px;
-}
+.page { display: flex; flex-direction: column; gap: 16px; }
+.page-heading { display: flex; align-items: flex-end; justify-content: space-between; }
+h2 { font-size: 20px; }
+.page-heading p { margin: 4px 0 0; color: var(--color-text-secondary); font-size: 12px; }
+.panel { padding: 22px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-card); }
+.avatar-row { display: flex; gap: 18px; align-items: center; padding-bottom: 22px; margin-bottom: 20px; border-bottom: 1px solid var(--color-border); }
+.avatar-preview { width: 78px; height: 104px; flex-shrink: 0; display: grid; place-items: center; overflow: hidden; border-radius: 10px; background: var(--color-primary-light); color: var(--color-primary); font-size: 30px; }
+.avatar-preview img { width: 100%; height: 100%; object-fit: cover; }
+.avatar-row p { margin: 4px 0 10px; color: var(--color-text-secondary); font-size: 12px; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
+.span-2 { grid-column: 1 / -1; }
+@media (max-width: 768px) { .form-grid { grid-template-columns: 1fr; } .span-2 { grid-column: auto; } }
 </style>

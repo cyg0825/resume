@@ -1,278 +1,190 @@
 <template>
-  <div>
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-header">
-          <span>专属链接（{{ list.length }}）</span>
-          <el-button type="primary" @click="openDialog">
-            <el-icon><Plus /></el-icon>&nbsp;生成链接
-          </el-button>
-        </div>
-      </template>
+  <div class="page">
+    <div class="page-heading">
+      <div><h2>专属链接</h2><p>生成受控访问凭证，可绑定版本、设置次数与有效期</p></div>
+      <el-button type="primary" @click="openCreate">生成链接</el-button>
+    </div>
 
-      <el-table :data="list" v-loading="loading" stripe>
-        <el-table-column prop="remark" label="备注（发给谁）" min-width="150">
-          <template #default="{ row }">
-            <strong>{{ row.remark || '-' }}</strong>
-          </template>
+    <section class="panel">
+      <el-table :data="list" size="small" v-loading="loading" empty-text="暂无专属链接">
+        <el-table-column prop="id" label="ID" width="70" />
+        <el-table-column prop="remark" label="备注" min-width="140" />
+        <el-table-column label="绑定版本" width="140">
+          <template #default="{ row }">{{ versionName(row.versionId) }}</template>
         </el-table-column>
-        <el-table-column label="简历版本" width="130">
-          <template #default="{ row }">
-            <el-tag v-if="row.versionId" size="small" type="info" effect="plain">
-              {{ versionName(row.versionId) }}
-            </el-tag>
-            <span v-else class="text-secondary">默认版本</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="访问次数" width="110">
-          <template #default="{ row }">
-            <span :class="{ 'count-full': isViewFull(row) }">
-              {{ row.viewCount }}<template v-if="row.maxViews"> / {{ row.maxViews }}</template>
-            </span>
-          </template>
-        </el-table-column>
-        <el-table-column label="有效期至" width="170">
-          <template #default="{ row }">
-            <span v-if="row.expireTime">{{ formatTime(row.expireTime) }}</span>
-            <el-tag v-else size="small" type="success" effect="plain">永久</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="最后访问" width="170">
-          <template #default="{ row }">
-            <span v-if="row.lastViewTime">{{ formatTime(row.lastViewTime) }}</span>
-            <span v-else class="text-secondary">暂无访问</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="lastViewIp" label="最后 IP" width="140">
-          <template #default="{ row }">{{ row.lastViewIp || '-' }}</template>
+        <el-table-column label="访问次数" width="120">
+          <template #default="{ row }">{{ row.viewCount }} / {{ row.maxViews || '∞' }}</template>
         </el-table-column>
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
-            <el-tag :type="statusOf(row).type" size="small">{{ statusOf(row).text }}</el-tag>
+            <el-tag size="small" :type="row.enabled === 1 ? 'success' : 'info'">
+              {{ row.enabled === 1 ? '启用' : '已吊销' }}
+            </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="230" fixed="right">
+        <el-table-column label="过期时间" width="170">
+          <template #default="{ row }">{{ formatTime(row.expireTime) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="210" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="copyLink(row)">复制链接</el-button>
-            <el-button link type="warning" @click="fixToken(row)">修复 Token</el-button>
-            <el-button
-              link
-              type="danger"
-              :disabled="row.enabled !== 1"
-              @click="remove(row)"
-            >吊销</el-button>
+            <div class="row-actions">
+              <el-button link type="primary" size="small" :disabled="row.enabled !== 1" @click="copy(row)">复制</el-button>
+              <el-button link size="small" @click="openTokenDialog(row)">令牌</el-button>
+              <el-button link type="danger" size="small" :disabled="row.enabled !== 1" @click="disable(row)">吊销</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
-    </el-card>
+    </section>
 
-    <el-dialog v-model="dialogVisible" title="生成专属链接" width="500px">
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
-        <el-form-item label="发给谁" prop="remark">
-          <el-input v-model="form.remark" maxlength="100" placeholder="如：某公司 HR（仅后台可见，用于区分链接）" />
-        </el-form-item>
-        <el-form-item label="简历版本">
-          <el-select v-model="form.versionId" clearable placeholder="不绑定=默认版本" style="width: 100%">
-            <el-option
-              v-for="v in versions"
-              :key="v.id"
-              :label="v.versionName + (v.isDefault === 1 ? '（默认）' : '')"
-              :value="v.id"
-            />
+    <el-dialog v-model="dialog" title="生成专属链接" width="560px">
+      <el-form label-position="top" :model="form">
+        <el-form-item label="备注"><el-input v-model="form.remark" placeholder="如：发往招聘邮箱" /></el-form-item>
+        <el-form-item label="绑定版本">
+          <el-select v-model="form.versionId" clearable placeholder="跟随默认版本">
+            <el-option v-for="item in versions" :key="item.id" :label="item.versionName" :value="item.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="有效期至">
+        <el-form-item label="最大访问次数"><el-input-number v-model="form.maxViews" :min="1" /></el-form-item>
+        <el-form-item label="过期时间">
           <el-date-picker
             v-model="form.expireTime"
             type="datetime"
-            value-format="YYYY-MM-DD HH:mm:ss"
-            placeholder="不选=永久有效"
-            format="YYYY-MM-DD HH:mm"
-            style="width: 100%"
+            value-format="YYYY-MM-DDTHH:mm:ss"
+            placeholder="留空表示永不过期"
           />
-          <div class="field-tip">
-            这里控制的是链接本身的有效期；访客换到的登录态另有固定时长（后端默认 60 天），到期后重新点链接即可。
-          </div>
-        </el-form-item>
-        <el-form-item label="最大访问次数">
-          <el-input-number
-            v-model="form.maxViews"
-            :min="1"
-            :max="999999"
-            placeholder="不限"
-            controls-position="right"
-            style="width: 200px"
-          />
-          <span class="field-tip">&nbsp;留空=不限次数</span>
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="save">生成</el-button>
+        <el-button @click="dialog = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submit">生成</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="tokenDialog" title="修改访问令牌" width="520px">
+      <el-input v-model="tokenValue" placeholder="输入新的 64 位令牌" />
+      <template #footer>
+        <el-button @click="tokenDialog = false">取消</el-button>
+        <el-button type="primary" @click="updateToken">保存</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getShareLinks, createShareLink, disableShareLink, updateShareLinkToken, getVersions } from '@/api'
+import { api } from '@/api'
+import { useVersionScope } from '@/composables/useVersionScope'
 
+const { versions, loadVersions } = useVersionScope()
+const list = ref([])
 const loading = ref(false)
 const saving = ref(false)
-const list = ref([])
-const versions = ref([])
-const dialogVisible = ref(false)
-const formRef = ref()
+const dialog = ref(false)
+const tokenDialog = ref(false)
+const tokenValue = ref('')
+const currentRow = ref(null)
+const form = ref({})
 
-const emptyForm = () => ({
-  remark: '',
-  versionId: null,
-  expireTime: null,
-  maxViews: null
-})
-const form = reactive(emptyForm())
-
-const rules = {
-  remark: [{ required: true, message: '请填写备注（发给谁）', trigger: 'blur' }]
+function formatTime(value) {
+  return value ? String(value).replace('T', ' ').slice(0, 19) : ''
 }
 
 function versionName(id) {
-  const v = versions.value.find((item) => item.id === id)
-  return v ? v.versionName : `版本${id}`
+  return versions.value.find((item) => item.id === id)?.versionName || '默认版本'
 }
 
-function formatTime(t) {
-  return t ? String(t).slice(0, 16) : ''
+function linkOf(token) {
+  return `${window.location.href.split('#')[0]}#/r/${token}`
 }
 
-function isViewFull(row) {
-  return row.maxViews && row.viewCount >= row.maxViews
-}
-
-function statusOf(row) {
-  if (row.enabled !== 1) return { type: 'info', text: '已吊销' }
-  if (row.expireTime && new Date(row.expireTime.replace(/-/g, '/')) < new Date()) {
-    return { type: 'danger', text: '已过期' }
-  }
-  if (isViewFull(row)) return { type: 'danger', text: '次数用尽' }
-  return { type: 'success', text: '生效中' }
-}
-
-async function loadAll() {
+async function load() {
   loading.value = true
   try {
-    const [linkRes, versionRes] = await Promise.all([getShareLinks(), getVersions()])
-    list.value = linkRes.data || []
-    versions.value = versionRes.data || []
+    const res = await api.share.list()
+    list.value = res.data || []
   } finally {
     loading.value = false
   }
 }
 
-function openDialog() {
-  Object.assign(form, emptyForm())
-  dialogVisible.value = true
+function openCreate() {
+  form.value = { remark: '', versionId: '', maxViews: null, expireTime: '' }
+  dialog.value = true
 }
 
-async function save() {
-  await formRef.value.validate()
+async function submit() {
   saving.value = true
   try {
-    const res = await createShareLink({ ...form })
+    await api.share.create({
+      remark: form.value.remark,
+      versionId: form.value.versionId || undefined,
+      maxViews: form.value.maxViews || undefined,
+      expireTime: form.value.expireTime || undefined
+    })
+    dialog.value = false
     ElMessage.success('链接已生成')
-    dialogVisible.value = false
-    await loadAll()
-    // 生成后立即复制，方便直接发给对方
-    copyText(buildUrl(res.data.token))
-    ElMessage.success('专属链接已复制到剪贴板，可直接粘贴发送')
+    await load()
+  } catch (e) {
+    ElMessage.error(e.msg || '生成失败')
   } finally {
     saving.value = false
   }
 }
 
-async function fixToken(row) {
-  const { value } = await ElMessageBox.prompt(
-    '粘贴要沿用的那串 64 位 Token：链接记录删掉后重建、或换库迁移之后，对方手上的旧地址仍然可以打开。'
-      + '这里只改 Token，备注、绑定版本和访问次数都不变；填了已被其他链接占用的 Token 会被拒绝。',
-    '修复 Token',
-    {
-      inputPlaceholder: '填入 64 位十六进制 Token',
-      inputPattern: /^[0-9a-f]{64}$/i,
-      inputErrorMessage: 'Token 需为 64 位十六进制字符串',
-      confirmButtonText: '保存',
-      cancelButtonText: '取消'
-    }
-  )
-  const token = value.trim().toLowerCase()
-  await updateShareLinkToken(row.id, { token })
-  ElMessage.success('Token 已更新')
-  await loadAll()
-  copyText(buildUrl(token))
+async function copy(row) {
+  const text = linkOf(row.token)
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    const input = document.createElement('textarea')
+    input.value = text
+    document.body.appendChild(input)
+    input.select()
+    document.execCommand('copy')
+    document.body.removeChild(input)
+  }
+  ElMessage.success('链接已复制')
 }
 
-async function remove(row) {
-  await ElMessageBox.confirm(
-    `确定吊销发给「${row.remark}」的链接吗？吊销后对方立即无法查看，且不可恢复。`,
-    '吊销确认',
-    { type: 'warning', confirmButtonText: '吊销', cancelButtonText: '取消' }
-  )
-  await disableShareLink(row.id)
-  ElMessage.success('已吊销')
-  loadAll()
-}
-
-function buildUrl(token) {
-  return `${window.location.origin}/#/r/${token}`
-}
-
-function copyLink(row) {
-  copyText(buildUrl(row.token))
-  ElMessage.success('链接已复制：' + buildUrl(row.token))
-}
-
-// navigator.clipboard 在非安全上下文不可用，兜底用临时 textarea
-function copyText(text) {
-  if (navigator.clipboard && window.isSecureContext) {
-    navigator.clipboard.writeText(text).catch(() => fallbackCopy(text))
-  } else {
-    fallbackCopy(text)
+async function disable(row) {
+  try {
+    await ElMessageBox.confirm('吊销后，已发出的链接与访客凭证都会立即失效。确认继续？', '提示', { type: 'warning' })
+    await api.share.disable(row.id)
+    ElMessage.success('已吊销')
+    await load()
+  } catch (e) {
+    if (e !== 'cancel' && e !== 'close') ElMessage.error(e.msg || '操作失败')
   }
 }
 
-function fallbackCopy(text) {
-  const textarea = document.createElement('textarea')
-  textarea.value = text
-  textarea.style.position = 'fixed'
-  textarea.style.opacity = '0'
-  document.body.appendChild(textarea)
-  textarea.select()
-  document.execCommand('copy')
-  document.body.removeChild(textarea)
+function openTokenDialog(row) {
+  currentRow.value = row
+  tokenValue.value = row.token
+  tokenDialog.value = true
 }
 
-onMounted(loadAll)
+async function updateToken() {
+  try {
+    await api.share.updateToken(currentRow.value.id, tokenValue.value)
+    tokenDialog.value = false
+    ElMessage.success('令牌已更新')
+    await load()
+  } catch (e) {
+    ElMessage.error(e.msg || '更新失败')
+  }
+}
+
+onMounted(async () => {
+  await Promise.all([load(), loadVersions()])
+})
 </script>
 
 <style scoped>
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.text-secondary {
-  color: var(--el-text-color-secondary);
-}
-
-.count-full {
-  color: var(--el-color-danger);
-  font-weight: 700;
-}
-
-.field-tip {
-  font-size: 12px;
-  color: #94a3b8;
-}
+.page { display: flex; flex-direction: column; gap: 16px; }
+.page-heading { display: flex; align-items: flex-end; justify-content: space-between; }
+h2 { font-size: 20px; }
+.page-heading p { margin: 4px 0 0; color: var(--color-text-secondary); font-size: 12px; }
+.panel { padding: 6px 12px 12px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-card); }
 </style>

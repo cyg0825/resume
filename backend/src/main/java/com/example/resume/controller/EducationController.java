@@ -4,51 +4,50 @@ import com.example.resume.common.Result;
 import com.example.resume.entity.Education;
 import com.example.resume.service.EducationService;
 import com.example.resume.service.VersionService;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.RequiredArgsConstructor;
-import org.springframework.web.bind.annotation.*;
-
 import java.util.List;
+import lombok.Generated;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
-@Tag(name = "03-教育经历", description = "教育经历的公开查询与后台增删改")
 @RestController
-@RequestMapping("/api")
-@RequiredArgsConstructor
+@RequestMapping({"/api"})
 public class EducationController {
+   private final EducationService educationService;
+   private final VersionService versionService;
 
-    private final EducationService educationService;
-    private final VersionService versionService;
+   @GetMapping({"/educations"})
+   public Result<List<Education>> list(@RequestParam(required = false) Long versionId) {
+      return Result.success(this.educationService.listByVersion(this.versionService.resolveVersionId(versionId)));
+   }
 
-    @Operation(summary = "教育经历列表【公开】")
-    @GetMapping("/educations")
-    public Result<List<Education>> list(
-            @Parameter(description = "简历版本 ID，不传使用默认版本")
-            @RequestParam(required = false) Long versionId) {
-        return Result.success(
-                educationService.listByVersion(versionService.resolveVersionId(versionId)));
-    }
+   @PostMapping({"/admin/educations"})
+   public Result<Void> create(@RequestBody Education education) {
+      this.educationService.create(education);
+      return Result.success();
+   }
 
-    @Operation(summary = "新增教育经历【JWT】")
-    @PostMapping("/admin/educations")
-    public Result<Void> create(@RequestBody Education education) {
-        educationService.create(education);
-        return Result.success();
-    }
+   @PutMapping({"/admin/educations"})
+   public Result<Void> update(@RequestBody Education education) {
+      this.educationService.update(education);
+      return Result.success();
+   }
 
-    @Operation(summary = "修改教育经历【JWT】")
-    @PutMapping("/admin/educations")
-    public Result<Void> update(@RequestBody Education education) {
-        educationService.update(education);
-        return Result.success();
-    }
+   @DeleteMapping({"/admin/educations/{id}"})
+   public Result<Void> delete(@PathVariable Long id) {
+      this.educationService.delete(id);
+      return Result.success();
+   }
 
-    @Operation(summary = "删除教育经历【JWT】")
-    @DeleteMapping("/admin/educations/{id}")
-    public Result<Void> delete(
-            @Parameter(description = "教育经历 ID") @PathVariable Long id) {
-        educationService.delete(id);
-        return Result.success();
-    }
+   @Generated
+   public EducationController(final EducationService educationService, final VersionService versionService) {
+      this.educationService = educationService;
+      this.versionService = versionService;
+   }
 }

@@ -1,892 +1,601 @@
 <template>
-  <div class="resume-page">
-    <!-- 顶部导航 -->
-    <header class="top-nav">
-      <div class="nav-inner">
-        <span class="nav-logo" @click="scrollToTop">
-          <el-icon><Document /></el-icon>
-          {{ siteTitle }}
-        </span>
-        <nav class="nav-links">
-          <a
-            v-for="link in navLinks"
-            :key="link.target"
-            :class="{ active: activeSection === link.target }"
-            @click="scrollTo(link.target)"
-          >
-            {{ link.label }}
-          </a>
-        </nav>
-        <div class="nav-actions">
-          <el-tooltip content="导出 PDF" placement="bottom" :show-after="200">
-            <button
-              class="nav-icon-btn"
-              :disabled="exporting || loading"
-              aria-label="导出 PDF"
-              @click="handleExport"
-            >
-              <el-icon><Download /></el-icon>
-            </button>
-          </el-tooltip>
-          <el-tooltip content="后台管理" placement="bottom" :show-after="200">
-            <button class="nav-icon-btn" aria-label="后台管理" @click="goAdmin">
-              <el-icon><Setting /></el-icon>
-            </button>
-          </el-tooltip>
+  <div class="home-page">
+    <header class="home-toolbar no-pdf-export">
+      <div class="brand">
+        <span class="brand-mark">简</span>
+        <div>
+          <strong>{{ config.siteTitle || '个人简历' }}</strong>
+          <small>Curriculum Vitae</small>
         </div>
+      </div>
+      <div class="toolbar-actions">
+        <span v-if="versionId" class="version-chip">预览版本 #{{ versionId }}</span>
+        <el-button text :loading="exporting" @click="handleExport">
+          <el-icon><Download /></el-icon>导出 PDF
+        </el-button>
+        <el-button text @click="cycleTheme">
+          <el-icon><Brush /></el-icon>{{ currentThemeLabel }}
+        </el-button>
+        <el-button v-if="isAdmin" text @click="router.push('/admin/dashboard')">
+          <el-icon><Setting /></el-icon>管理后台
+        </el-button>
       </div>
     </header>
 
-    <!-- 数据加载完成前只显示加载态，避免“暂未设置姓名”等兜底文案一闪而过 -->
-    <div v-if="loading" class="page-loading">
-      <div class="loading-card">
-        <span class="loading-logo"><el-icon><Document /></el-icon></span>
-        <el-icon class="loading-spinner"><Loading /></el-icon>
-        <p class="loading-text">简历加载中…</p>
-      </div>
+    <div v-if="loading" class="state-panel">
+      <el-skeleton :rows="10" animated />
     </div>
 
-    <template v-else>
-      <!-- 版本预览提示：仅管理员从后台跳转 ?versionId=x 时显示；访客专属链接/手动拼参数均不显示，避免暴露存在其他版本 -->
-      <el-alert
-        v-if="isAdmin && route.query.versionId"
-        class="preview-tip"
-        type="warning"
-        :closable="false"
-        show-icon
-      >
-        <template #title>
-          当前正在预览指定版本（ID: {{ versionId }}），访客默认看到的是「{{ defaultVersionName }}」。
-          <el-button link type="primary" @click="$router.push('/')">返回默认版本</el-button>
-        </template>
-      </el-alert>
+    <main v-else ref="resumeRef" class="resume-sheet">
+      <div class="resume-grid">
+        <aside class="side-column">
+          <div v-reveal><HeroSection :profile="profile" /></div>
 
-      <!-- 简历主体（PDF 导出范围）：左侧个人信息栏 + 右侧正文流 -->
-      <main id="resume-content" class="resume-main">
-        <div class="resume-layout">
-          <!-- 左栏：头像信息 / 技能 / 教育 / 联系 -->
-          <aside class="side-column">
-            <HeroSection :profile="profile" />
+          <section v-if="skillGroups.length" v-reveal class="section-block">
+            <h2 class="section-title"><el-icon><TrendCharts /></el-icon>专业技能</h2>
+            <div class="skill-group" v-for="group in skillGroups" :key="group.name">
+              <div class="skill-group-head">
+                <strong>{{ group.name }}</strong>
+                <span>{{ group.items.length }} 项</span>
+              </div>
+              <div class="skill-tags">
+                <span v-for="item in group.items" :key="item.id" class="skill-tag">{{ item.name }}</span>
+              </div>
+            </div>
+          </section>
 
-            <SkillsSection
-              v-if="visible.skills"
-              v-reveal
-              :list="skills"
-              class="side-card side-section"
-            />
-            <EducationSection
-              v-if="visible.education"
-              v-reveal
-              :list="educations"
-              class="side-card side-section"
-            />
-            <ContactSection
-              v-if="visible.contact"
-              v-reveal
-              :profile="profile"
-              class="side-card side-section"
-            />
-          </aside>
+          <section v-if="educations.length" v-reveal class="section-block">
+            <h2 class="section-title"><el-icon><School /></el-icon>教育经历</h2>
+            <article v-for="item in educations" :key="item.id" class="edu-card">
+              <div class="card-top">
+                <strong>{{ item.school }}</strong>
+                <span>{{ dateRange(item.startDate, item.endDate) }}</span>
+              </div>
+              <p class="card-sub">{{ [item.degree, item.major].filter(Boolean).join(' · ') }}</p>
+              <p v-if="item.description" class="card-desc">{{ item.description }}</p>
+            </article>
+          </section>
 
-          <!-- 右栏：关于 / 经历 / 荣誉 / 作品 -->
-          <div class="content-column">
-            <AboutSection v-if="visible.about" v-reveal :profile="profile" class="section-gap" />
-
-            <ExperienceSection
-              v-if="hasWork"
-              v-reveal
-              section-id="experience"
-              title="工作经历"
-              :list="workExperiences"
-              class="section-gap"
-            />
-            <ExperienceSection
-              v-if="hasProject"
-              v-reveal
-              section-id="project"
-              title="项目经历"
-              :list="projectExperiences"
-              class="section-gap"
-            />
-
-            <HonorsSection
-              v-if="visible.honors"
-              v-reveal
-              :list="honors"
-              :version-id="versionId"
-              class="section-gap"
-            />
-            <PortfolioSection v-if="visible.portfolio" v-reveal :list="portfolios" class="section-gap" />
+          <div class="no-pdf-export">
+            <ContactSection :profile="profile" />
           </div>
+        </aside>
+
+        <div class="content-column">
+          <section v-if="profile.about" v-reveal class="section-block about-block">
+            <div class="section-kicker">About</div>
+            <h2 class="section-title"><el-icon><User /></el-icon>关于我</h2>
+            <p class="about-text">{{ profile.about }}</p>
+            <p v-if="profile.slogan" class="about-slogan">“{{ profile.slogan }}”</p>
+          </section>
+
+          <ExperienceBlock
+            v-if="workExperiences.length"
+            title="工作经历"
+            kicker="Experience"
+            icon="Briefcase"
+            :items="workExperiences"
+          />
+          <ExperienceBlock
+            v-if="projectExperiences.length"
+            title="项目经历"
+            kicker="Projects"
+            icon="FolderOpened"
+            :items="projectExperiences"
+          />
+
+          <section v-if="honors.length" v-reveal class="section-block">
+            <div class="section-kicker">Honors</div>
+            <h2 class="section-title"><el-icon><Trophy /></el-icon>荣誉证书</h2>
+            <ul class="honor-list">
+              <li v-for="item in honors" :key="item.id" class="honor-row">
+                <span class="honor-year">{{ formatDate(item.honorDate).slice(0, 4) }}</span>
+                <div class="honor-main">
+                  <strong>{{ item.title }}</strong>
+                  <p>{{ [item.issuer, item.level].filter(Boolean).join(' · ') }}</p>
+                </div>
+                <el-image
+                  v-if="item.image"
+                  class="honor-thumb no-pdf-export"
+                  :src="assetUrl(item.image)"
+                  :preview-src-list="[assetUrl(item.image)]"
+                  preview-teleported
+                  fit="cover"
+                />
+              </li>
+            </ul>
+          </section>
+
+          <section v-if="portfolios.length" v-reveal class="section-block no-pdf-export">
+            <div class="section-kicker">Selected Work</div>
+            <h2 class="section-title"><el-icon><Picture /></el-icon>作品集</h2>
+            <div class="portfolio-grid">
+              <a
+                v-for="item in portfolios"
+                :key="item.id"
+                :href="item.url || 'javascript:void(0)'"
+                :target="item.url ? '_blank' : undefined"
+                rel="noopener"
+                class="portfolio-card"
+              >
+                <div class="portfolio-cover">
+                  <img v-if="item.cover" :src="assetUrl(item.cover)" :alt="item.title" loading="lazy" />
+                  <el-icon v-else><PictureFilled /></el-icon>
+                </div>
+                <div class="portfolio-body">
+                  <strong>{{ item.title }}</strong>
+                  <p>{{ item.description }}</p>
+                </div>
+              </a>
+            </div>
+          </section>
         </div>
+      </div>
+    </main>
 
-        <footer class="page-footer">
-          <p class="copyright">© {{ year }} · 基于 Vue 3 + Spring Boot 3 构建</p>
-        </footer>
-      </main>
-    </template>
-
-    <!-- 扩展功能悬浮组件 -->
-    <ThemeSwitcher />
-    <AiChatWidget v-if="!loading && aiEnabled" :version-id="versionId" />
+    <AiChatWidget v-if="config.aiEnabled !== 0" :version-id="versionId" />
   </div>
 </template>
 
 <script setup>
-import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { exportResumePdf } from '@/utils/pdf'
-import {
-  getProfile,
-  getEducations,
-  getExperiences,
-  getSkills,
-  getHonors,
-  getPortfolios,
-  getSiteConfig,
-  getVersions,
-  reportVisit
-} from '@/api'
-import { useThemeStore } from '@/store/theme'
+import { api } from '@/api'
+import { useTheme, THEMES } from '@/store/theme'
+import { exportElementToPdf } from '@/utils/pdf'
+import { assetUrl } from '@/utils/asset'
 import HeroSection from '@/components/home/HeroSection.vue'
-import AboutSection from '@/components/home/AboutSection.vue'
-import EducationSection from '@/components/home/EducationSection.vue'
-import ExperienceSection from '@/components/home/ExperienceSection.vue'
-import SkillsSection from '@/components/home/SkillsSection.vue'
-import HonorsSection from '@/components/home/HonorsSection.vue'
-import PortfolioSection from '@/components/home/PortfolioSection.vue'
 import ContactSection from '@/components/home/ContactSection.vue'
-import ThemeSwitcher from '@/components/home/ThemeSwitcher.vue'
 import AiChatWidget from '@/components/home/AiChatWidget.vue'
+import ExperienceBlock from '@/components/home/ExperienceBlock.vue'
 
 const route = useRoute()
 const router = useRouter()
-const themeStore = useThemeStore()
-
-const activeSection = ref('')
-const exporting = ref(false)
+const resumeRef = ref(null)
 const loading = ref(true)
-let spyObserver = null
-
+const exporting = ref(false)
 const profile = ref({})
+const config = ref({})
 const educations = ref([])
-const experiences = ref([])
-const skills = ref([])
+const workExperiences = ref([])
+const projectExperiences = ref([])
 const honors = ref([])
 const portfolios = ref([])
-const siteTitle = ref('个人简历')
-const aiEnabled = ref(true)
-const defaultVersionName = ref('默认版本')
-
-// 版本来源优先级：管理员后台预览 ?versionId= ＞ 专属链接绑定版本 ＞ 默认版本。
-// 注意：?versionId= 仅对管理员生效——访客即使手动拼接该参数也不认
-// （后端同样强制以访客令牌绑定版本为准，双保险防越权）
+const versionId = computed(() => route.query.versionId || '')
 const isAdmin = computed(() => Boolean(localStorage.getItem('token')))
-const versionId = computed(() => {
-  if (isAdmin.value && route.query.versionId) return Number(route.query.versionId)
-  const shareVersion = localStorage.getItem('resume-share-version')
-  return shareVersion ? Number(shareVersion) : null
-})
-const workExperiences = computed(() => experiences.value.filter((e) => e.type === 1))
-const projectExperiences = computed(() =>
-  experiences.value.filter((e) => e.type === 2 || e.type == null)
+
+const { current, applyTheme } = useTheme()
+const currentThemeLabel = computed(
+  () => THEMES.find((item) => item.value === current.value)?.label || '主题'
 )
-const year = new Date().getFullYear()
 
-// 各栏目是否有内容：无内容的区块整体隐藏（不显示“暂无…”占位）
-const visible = computed(() => {
-  const p = profile.value || {}
-  const hasWork = workExperiences.value.length > 0
-  const hasProject = projectExperiences.value.length > 0
-  return {
-    about: Boolean(p.name || p.about),
-    education: educations.value.length > 0,
-    experience: hasWork || hasProject,
-    experienceTarget: hasWork ? 'experience' : 'project',
-    skills: skills.value.length > 0,
-    honors: honors.value.length > 0,
-    portfolio: portfolios.value.length > 0,
-    contact: Boolean(p.github || p.gitee || p.csdn)
+const skillGroups = computed(() => {
+  const groups = new Map()
+  ;(skills.value || []).forEach((item) => {
+    const name = item.category || '其他技能'
+    if (!groups.has(name)) groups.set(name, { name, items: [] })
+    groups.get(name).items.push(item)
+  })
+  return Array.from(groups.values())
+})
+const skills = ref([])
+
+function formatDate(value) {
+  return value ? String(value).slice(0, 10) : ''
+}
+
+function dateRange(start, end) {
+  const left = formatDate(start) || '至今'
+  const right = formatDate(end) || '至今'
+  return left === right ? left : `${left} — ${right}`
+}
+
+function getSessionId() {
+  let id = sessionStorage.getItem('resume_visit_session')
+  if (!id) {
+    id = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    sessionStorage.setItem('resume_visit_session', id)
   }
-})
-const hasWork = computed(() => workExperiences.value.length > 0)
-const hasProject = computed(() => projectExperiences.value.length > 0)
+  return id
+}
 
-// 导航根据实际存在的栏目动态生成（教育/联系在侧栏，不进顶部导航）
-const navLinks = computed(() => {
-  const v = visible.value
-  const links = []
-  if (v.about) links.push({ label: '评价', target: 'about' })
-  if (v.experience) links.push({ label: '经历', target: v.experienceTarget })
-  if (v.skills) links.push({ label: '技能', target: 'skills' })
-  if (v.honors) links.push({ label: '荣誉', target: 'honors' })
-  if (v.portfolio) links.push({ label: '作品', target: 'portfolio' })
-  return links
-})
+function cycleTheme() {
+  const index = THEMES.findIndex((item) => item.value === current.value)
+  applyTheme(THEMES[(index + 1) % THEMES.length].value)
+}
 
 async function handleExport() {
   exporting.value = true
   try {
-    await exportResumePdf(document.getElementById('resume-content'))
-    ElMessage.success('PDF 导出成功')
-  } catch (e) {
-    console.error(e)
-    ElMessage.error('PDF 导出失败，请重试')
+    await exportElementToPdf(resumeRef.value, `${profile.value.name || '个人'}-简历`)
+  } catch (error) {
+    ElMessage.error(`导出失败：${error.message || '未知错误'}`)
   } finally {
     exporting.value = false
   }
 }
 
-function scrollTo(id) {
-  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-}
+async function loadData() {
+  loading.value = true
+  const id = versionId.value || undefined
+  const requests = [
+    api.config.get(),
+    api.profile.get(id),
+    api.education.list(id),
+    api.experience.list(id, 1),
+    api.experience.list(id, 2),
+    api.skill.list(id),
+    api.honor.list(id),
+    api.portfolio.list(id)
+  ]
+  const results = await Promise.allSettled(requests)
+  const value = (index, fallback) =>
+    results[index].status === 'fulfilled' ? results[index].value.data : fallback
 
-/** 进入后台：已登录直达控制台，未登录由路由守卫带去登录页（登录后回到后台） */
-function goAdmin() {
-  router.push('/admin/dashboard')
-}
+  config.value = value(0, {}) || {}
+  profile.value = value(1, {}) || {}
+  educations.value = value(2, []) || []
+  workExperiences.value = value(3, []) || []
+  projectExperiences.value = value(4, []) || []
+  skills.value = value(5, []) || []
+  honors.value = value(6, []) || []
+  portfolios.value = value(7, []) || []
 
-function scrollToTop() {
-  window.scrollTo({ top: 0, behavior: 'smooth' })
-}
-
-function getSessionId() {
-  let sid = localStorage.getItem('resume-sid')
-  if (!sid) {
-    sid = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
-    localStorage.setItem('resume-sid', sid)
+  if (config.value.defaultTheme && !localStorage.getItem('theme')) {
+    applyTheme(config.value.defaultTheme)
   }
-  return sid
-}
-
-async function loadAll() {
-  const vid = versionId.value
-  const [profileRes, eduRes, expRes, skillRes, honorRes, portfolioRes] = await Promise.all([
-    getProfile(vid),
-    getEducations(vid),
-    getExperiences(vid),
-    getSkills(vid),
-    getHonors(vid),
-    getPortfolios(vid)
-  ])
-  profile.value = profileRes.data || {}
-  educations.value = eduRes.data || []
-  experiences.value = expRes.data || []
-  skills.value = skillRes.data || []
-  honors.value = honorRes.data || []
-  portfolios.value = portfolioRes.data || []
-}
-
-async function loadConfigAndReport() {
-  try {
-    const res = await getSiteConfig()
-    const config = res.data || {}
-    siteTitle.value = config.siteTitle || '个人简历'
-    aiEnabled.value = config.aiEnabled !== 0
-    // 初始化主题：本地持久化优先，否则使用后台默认主题
-    themeStore.init(config.defaultTheme)
-
-    if (config.siteTitle) {
-      document.title = config.siteTitle
-    }
-  } catch (e) {
-    themeStore.init('default')
-  }
-
-  // 查询默认版本名称（仅管理员后台预览时请求；访客侧不调用，避免暴露版本列表）
-  if (isAdmin.value && route.query.versionId) {
-    try {
-      const versionsRes = await getVersions()
-      const def = (versionsRes.data || []).find((v) => v.isDefault === 1)
-      if (def) defaultVersionName.value = def.versionName
-    } catch (e) {
-      /* 忽略查询失败 */
-    }
-  }
-
-  // 上报一次访问：同一浏览器会话（标签页生命周期）只上报一次，
-  // 避免刷新/HMR/前端路由跳转把 PV 刷高；服务端另有会话窗口去重兜底（默认 30 分钟，可配）
-  try {
-    if (!sessionStorage.getItem('resume-visit-reported')) {
-      await reportVisit({ path: window.location.pathname, sessionId: getSessionId() })
-      sessionStorage.setItem('resume-visit-reported', '1')
-    }
-  } catch (e) {
-    /* 忽略统计失败 */
-  }
-}
-
-// 监听各栏目进入视口，高亮对应导航项（scrollspy）
-function setupScrollSpy() {
-  if (typeof IntersectionObserver === 'undefined') return
-  spyObserver = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) activeSection.value = entry.target.id
-      })
-    },
-    { rootMargin: '-42% 0px -52% 0px', threshold: 0 }
-  )
-  navLinks.value.forEach((link) => {
-    document.querySelectorAll(`#${link.target}`).forEach((el) => spyObserver.observe(el))
-  })
-  if (navLinks.value.length) activeSection.value = navLinks.value[0].target
+  document.title = `${config.value.siteTitle || '个人简历'} - ${profile.value.name || ''}`
+  loading.value = false
 }
 
 onMounted(async () => {
-  try {
-    // 等所有栏目数据与站点配置就绪后再整体渲染，杜绝兜底文案闪烁
-    await Promise.all([loadAll(), loadConfigAndReport()])
-  } catch (e) {
-    console.error('简历数据加载失败', e)
-  } finally {
-    loading.value = false
-    // 空栏目已按数据 v-if 移除，数据渲染完成后再绑定 scrollspy
-    await nextTick()
-    setupScrollSpy()
-  }
-})
-
-onUnmounted(() => {
-  spyObserver?.disconnect()
+  await loadData()
+  api.visit.record({ path: window.location.href, sessionId: getSessionId() }).catch(() => {})
 })
 </script>
 
 <style scoped>
-.resume-page {
+.home-page {
   min-height: 100vh;
-  padding-bottom: 40px;
+  padding-bottom: 80px;
+  background:
+    radial-gradient(circle at 8% 10%, color-mix(in srgb, var(--color-primary) 8%, transparent), transparent 30%),
+    radial-gradient(circle at 90% 80%, color-mix(in srgb, var(--color-accent) 7%, transparent), transparent 26%),
+    var(--color-bg);
 }
 
-.top-nav {
-  position: sticky;
-  top: 0;
-  z-index: 900;
-  background: color-mix(in srgb, var(--color-surface) 82%, transparent);
-  backdrop-filter: blur(16px);
-  border-bottom: 1px solid var(--color-border);
-  box-shadow: 0 2px 18px rgba(15, 23, 42, 0.05);
-}
-
-.nav-inner {
-  max-width: 1080px;
+.home-toolbar {
+  max-width: 1240px;
+  height: 68px;
   margin: 0 auto;
-  height: 60px;
-  padding: 0 20px;
+  padding: 0 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
-.nav-logo {
+.brand {
   display: flex;
   align-items: center;
-  gap: 9px;
-  font-weight: 700;
+  gap: 12px;
+}
+
+.brand-mark {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--color-sidebar);
+  color: var(--color-sidebar-text);
+  font-family: var(--font-display);
+  font-size: 20px;
+}
+
+.brand strong {
+  display: block;
+  font-family: var(--font-display);
   font-size: 17px;
-  color: var(--color-primary);
-  cursor: pointer;
-  /* 防止空间紧张时被 flex 压缩成竖排文字 */
-  flex-shrink: 0;
-  white-space: nowrap;
-  min-width: 0;
+  letter-spacing: 1px;
 }
 
-.nav-logo .el-icon {
-  padding: 6px;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  color: #fff;
-  background: linear-gradient(135deg, var(--color-primary-dark), var(--color-primary-light));
-  box-shadow: 0 4px 10px color-mix(in srgb, var(--color-primary) 32%, transparent);
+.brand small {
+  display: block;
+  color: var(--color-text-secondary);
+  font-size: 10px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
 }
 
-.nav-links {
+.toolbar-actions {
   display: flex;
+  align-items: center;
   gap: 4px;
 }
 
-.nav-links a {
-  padding: 6px 14px;
+.version-chip {
+  margin-right: 8px;
+  padding: 3px 10px;
+  border: 1px dashed var(--color-accent);
   border-radius: 999px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: color 0.2s ease, background-color 0.2s ease;
-}
-
-.nav-links a:hover {
-  color: var(--color-primary);
-  background: var(--tag-bg);
-}
-
-.nav-links a.active {
-  color: #fff;
-  background: linear-gradient(135deg, var(--color-primary-dark), var(--color-primary-light));
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--color-primary) 35%, transparent);
-}
-
-.nav-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.nav-icon-btn {
-  width: 36px;
-  height: 36px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  background: var(--color-card, #fff);
-  color: var(--color-primary);
-  font-size: 18px;
-  cursor: pointer;
-  transition: color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
-}
-
-.nav-icon-btn:hover {
-  color: #fff;
-  border-color: transparent;
-  background: linear-gradient(135deg, var(--color-primary-dark), var(--color-primary-light));
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--color-primary) 35%, transparent);
-  transform: translateY(-1px);
-}
-
-.nav-icon-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-  transform: none;
-  box-shadow: none;
-}
-
-/* 首屏数据加载态：居中品牌图标 + 旋转指示，避免兜底文案闪烁 */
-.page-loading {
-  min-height: calc(100vh - 60px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 40px 20px;
-}
-
-.loading-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 18px;
-  animation: loading-fade 0.3s ease;
-}
-
-.loading-logo {
-  width: 58px;
-  height: 58px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 16px;
-  color: #fff;
-  font-size: 28px;
-  background: linear-gradient(135deg, var(--color-primary-dark), var(--color-primary-light));
-  box-shadow: 0 10px 26px color-mix(in srgb, var(--color-primary) 32%, transparent);
-}
-
-.loading-spinner {
-  font-size: 30px;
-  color: var(--color-primary);
-  animation: loading-rotate 0.9s linear infinite;
-}
-
-.loading-text {
-  margin: 0;
-  font-size: 14px;
-  letter-spacing: 1px;
-  color: var(--color-text-secondary);
-}
-
-@keyframes loading-rotate {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes loading-fade {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.preview-tip {
-  max-width: 1080px;
-  margin: 16px auto 0;
-  border-radius: 10px;
-}
-
-.resume-main {
-  max-width: 1080px;
-  margin: 18px auto 0;
-  padding: 0 20px;
-}
-
-/* 左信息栏（264px）+ 右正文流 */
-.resume-layout {
-  display: grid;
-  grid-template-columns: 264px minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
-}
-
-.content-column {
-  min-width: 0;
-}
-
-.content-column > :first-child {
-  margin-top: 0 !important;
-}
-
-/* 板块间距统一由 .section-gap 控制，清掉 section-block 默认的 18px 下外边距 */
-.content-column > * {
-  margin-bottom: 0;
-}
-
-.side-column {
-  position: sticky;
-  top: 74px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.side-card {
-  border-radius: 14px;
-}
-
-/* 侧栏板块卡片：紧凑一档 */
-.side-section.section-block {
-  max-width: none;
-  margin: 0;
-  padding: 15px 15px 16px;
-}
-
-.side-section :deep(.section-title) {
-  font-size: 15px;
-  margin-bottom: 12px;
-  gap: 8px;
-}
-
-.side-section :deep(.section-title)::before {
-  width: 4px;
-  height: 15px;
-}
-
-.side-section :deep(.section-title .el-icon) {
-  width: 27px;
-  height: 27px;
-  border-radius: 8px;
-  font-size: 14px;
-}
-
-/* 侧栏教育卡片再收紧一档 */
-.side-section :deep(.edu-list) {
-  gap: 10px;
-}
-
-.side-section :deep(.edu-card) {
-  padding: 11px 12px;
-}
-
-.side-section :deep(.school) {
-  font-size: 13.5px;
-}
-
-.side-section :deep(.major) {
-  font-size: 12.5px;
-  margin-top: 5px;
-}
-
-.side-section :deep(.edu-date) {
-  font-size: 11.5px;
-  margin-top: 5px;
-}
-
-.side-section :deep(.desc) {
+  color: var(--color-accent);
   font-size: 12px;
-  line-height: 1.75;
-  margin-top: 6px;
 }
 
-/* 侧栏联系卡：三个横排小方块，图标在上名称在下 */
-.side-section :deep(.contact-grid) {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+.state-panel {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 40px 24px;
 }
 
-.side-section :deep(.contact-card) {
-  flex-direction: column;
-  justify-content: center;
-  gap: 5px;
-  padding: 10px 4px;
-  border-radius: 12px;
+.resume-sheet {
+  position: relative;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 44px 42px 48px;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
 }
 
-.side-section :deep(.contact-icon) {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  font-size: 15px;
-}
-
-.side-section :deep(.contact-name) {
-  font-size: 11.5px;
-  text-align: center;
-  line-height: 1.3;
-}
-
-.side-section :deep(.contact-arrow) {
-  display: none;
-}
-
-.section-gap {
-  margin-top: 8px;
-}
-
-/* 窄屏：单栏流式排列，头像信息 → 正文 → 教育 → 联系（侧栏板块沉底） */
-@media (max-width: 880px) {
-  .resume-layout {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    /* 单栏下间距统一由各板块 margin-top 控制，清掉双栏的 18px 栅格间距 */
-    gap: 0;
-  }
-
-  /* 解除两栏容器包裹，让所有板块按 order 参与同一个流式布局 */
-  .side-column,
-  .content-column {
-    display: contents;
-  }
-
-  /* .section-block 默认左右 auto 外边距会阻止 flex 拉伸，单栏下清零；
-     flex 中默认 18px 下外边距不再折叠，也一并清零，间距统一交给 margin-top */
-  .side-column > *,
-  .content-column > * {
-    margin-left: 0;
-    margin-right: 0;
-    margin-bottom: 0;
-  }
-
-  /* 显式排列：头像 → 评价 → 工作 → 项目 → 技能 → 荣誉 → 作品 → 教育 → 联系 */
-  .side-column > .hero {
-    order: 1;
-  }
-
-  #about {
-    order: 2;
-  }
-
-  #experience {
-    order: 3;
-  }
-
-  #project {
-    order: 4;
-  }
-
-  #skills {
-    order: 5;
-    margin-top: 8px;
-  }
-
-  #honors {
-    order: 6;
-  }
-
-  #portfolio {
-    order: 7;
-  }
-
-  #education {
-    order: 8;
-    margin-top: 8px;
-  }
-
-  #contact {
-    order: 9;
-    margin-top: 8px;
-  }
-
-  .content-column > :first-child {
-    margin-top: 8px !important;
-  }
-
-  /* 单栏下技能板块恢复普通大卡片尺寸（双栏时才用侧栏紧凑样式） */
-  #skills.side-section.section-block {
-    padding: 20px 22px;
-  }
-
-  #skills.side-section :deep(.section-title) {
-    font-size: 17px;
-    margin-bottom: 14px;
-    gap: 9px;
-  }
-
-  #skills.side-section :deep(.section-title)::before {
-    width: 5px;
-    height: 18px;
-  }
-
-  #skills.side-section :deep(.section-title .el-icon) {
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
-    font-size: 16px;
-  }
-}
-
-@media (max-width: 768px) {
-  #skills.side-section.section-block {
-    padding: 16px 14px;
-  }
-}
-
-/* PDF 导出：固定导出宽，保证双栏比例与网格列数不受窗口宽度影响。
-   750px 是尺寸基准——整个导出宽映射到 A4 内容宽（210-14=196mm），
-   1CSS px ≈ 0.261mm，与屏幕 96dpi 的 0.265mm 基本一致，即纸上字号≈屏幕上看到的大小
-   （12px 正文 ≈ 8.9pt，17px 板块标题 ≈ 12.6pt）。
-   导出宽每加一分，纸上字号就小一档（原 1080px 时正文缩到 6pt，打印看不清）。
-   一页装不下由 pdf.js 顺延到下一页，不再靠缩字压页。 */
-.pdf-exporting .resume-main {
-  width: 750px;
-  max-width: none;
-  padding: 0 12px;
-}
-
-/* PDF 导出：保持左右双栏（左：信息/技能/教育，右：评价/经历/荣誉），间距收紧以压缩页数。
-   显式写 display：窄屏断点会把两栏容器改成 flex/display:contents，
-   而截图用的克隆文档视口固定在双栏断点之上，两侧布局必须一致否则切片坐标失准 */
-.pdf-exporting .resume-layout {
+.resume-grid {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-  gap: 8px;
+  grid-template-columns: minmax(260px, 31%) 1fr;
+  gap: 36px;
 }
 
-.pdf-exporting .side-column {
+.side-column,
+.content-column {
   display: flex;
   flex-direction: column;
-  position: static;
+  gap: 22px;
+  min-width: 0;
+}
+
+.section-block {
+  padding-top: 4px;
+}
+
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  font-size: 19px;
+  letter-spacing: 1px;
+}
+
+.section-title::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--color-border);
+}
+
+.section-kicker {
+  margin-bottom: 2px;
+  color: var(--color-accent);
+  font-size: 11px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+
+.skill-group + .skill-group {
+  margin-top: 16px;
+}
+
+.skill-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.skill-group-head span {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+}
+
+.skill-tags {
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
-.pdf-exporting .content-column {
-  display: block;
+.skill-tag {
+  padding: 2px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--color-primary) 6%, var(--color-card));
+  color: var(--color-text);
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: nowrap;
 }
 
-.pdf-exporting .section-gap {
-  margin-top: 4px;
+.edu-card,
+.portfolio-card {
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-card) 92%, var(--color-bg-soft));
 }
 
-/* 侧栏板块随全局导出态再收紧一档 */
-.pdf-exporting .side-section.section-block {
-  padding: 11px 12px 12px;
+.edu-card + .edu-card {
+  margin-top: 10px;
 }
 
-/* PDF 只导出简历主体，页脚（按钮/版权）不出现 */
-.pdf-exporting .page-footer {
-  display: none;
+.card-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
 }
 
-.page-footer {
-  text-align: center;
-  margin-top: 24px;
-  padding: 18px 0 8px;
+.card-top span {
   color: var(--color-text-secondary);
-  border-top: 1px solid var(--color-border);
+  font-size: 11px;
+  white-space: nowrap;
 }
 
-.copyright {
+.card-sub {
+  margin: 4px 0 0;
+  color: var(--color-primary);
+  font-size: 12px;
+}
+
+.card-desc {
+  margin: 8px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.about-block {
+  padding: 22px 24px;
+  border-left: 3px solid var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary-light) 42%, var(--color-card));
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.about-text {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 14px;
+  line-height: 1.9;
+  white-space: pre-wrap;
+}
+
+.about-slogan {
+  margin: 14px 0 0;
+  color: var(--color-accent);
+  font-family: var(--font-display);
+  font-size: 15px;
+}
+
+.portfolio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.honor-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 0 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.honor-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px dashed var(--color-border);
+}
+
+.honor-year {
+  flex-shrink: 0;
+  width: 38px;
+  color: var(--color-accent);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.5px;
+}
+
+.honor-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.honor-main strong,
+.portfolio-card strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.honor-main p,
+.portfolio-card p {
+  margin: 2px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+}
+
+.honor-thumb {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  cursor: zoom-in;
+}
+
+.portfolio-card {
+  display: block;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.portfolio-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.portfolio-cover {
+  height: 100px;
+  margin: -14px -16px 12px;
+  border-radius: 10px 10px 0 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  font-size: 28px;
+}
+
+.portfolio-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.portfolio-body p {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@media (max-width: 1024px) {
+  .resume-sheet {
+    padding: 28px 24px 32px;
+  }
+
+  .resume-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 768px) {
-  /* 导航两行化：第一行 logo + 操作按钮，第二行锚点链接横向滑动 */
-  .nav-inner {
-    flex-wrap: wrap;
-    row-gap: 4px;
+  .home-toolbar {
     height: auto;
-    padding: 8px 14px;
+    min-height: 64px;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 16px;
   }
 
-  .nav-logo {
-    font-size: 15px;
-    gap: 7px;
+  .toolbar-actions {
+    flex-wrap: wrap;
   }
 
-  .nav-logo .el-icon {
-    width: 26px;
-    height: 26px;
-    padding: 5px;
-    border-radius: 8px;
-  }
-
-  .nav-actions {
-    gap: 6px;
-  }
-
-  .nav-icon-btn {
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
-    font-size: 16px;
-  }
-
-  /* 锚点行独占一行，可横向滑动（隐藏滚动条，保留滑动惯性） */
-  .nav-links {
-    order: 3;
-    flex: 0 0 100%;
-    gap: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: 2px;
-  }
-
-  .nav-links::-webkit-scrollbar {
-    display: none;
-  }
-
-  .nav-links a {
-    white-space: nowrap;
-    font-size: 13px;
-    padding: 5px 12px;
-  }
-
-  .resume-main {
-    margin-top: 12px;
-    padding: 0 14px;
-  }
-
-  .preview-tip {
-    margin: 12px 14px 0;
-  }
-
-  .page-loading {
-    min-height: calc(100vh - 96px);
+  .resume-sheet {
+    padding: 24px 16px 28px;
   }
 }
 </style>

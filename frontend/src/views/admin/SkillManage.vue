@@ -1,159 +1,124 @@
 <template>
-  <div>
-    <VersionBar v-model="currentVersionId" :versions="versions" />
+  <div class="page">
+    <div class="page-heading">
+      <div><h2>技能管理</h2><p>按分组维护技能与熟练度</p></div>
+      <el-button type="primary" @click="openCreate">新增技能</el-button>
+    </div>
 
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-header">
-          <span>技能特长（{{ list.length }}）</span>
-          <el-button type="primary" :disabled="!currentVersionId" @click="openDialog()">
-            <el-icon><Plus /></el-icon>&nbsp;新增技能
-          </el-button>
-        </div>
-      </template>
-
-      <el-table :data="list" v-loading="loading" stripe>
-        <el-table-column prop="category" label="分类" width="140">
+    <section class="panel">
+      <el-table :data="list" size="small" v-loading="loading" empty-text="暂无技能">
+        <el-table-column prop="category" label="分组" width="140" />
+        <el-table-column prop="name" label="技能" min-width="160" />
+        <el-table-column label="熟练度" min-width="180">
           <template #default="{ row }">
-            <el-tag effect="plain">{{ row.category || '未分类' }}</el-tag>
+            <el-progress :percentage="Number(row.level) || 0" :stroke-width="6" color="var(--color-primary)" />
           </template>
         </el-table-column>
-        <el-table-column prop="name" label="技能名称" min-width="160" />
-        <el-table-column label="熟练度" min-width="220">
+        <el-table-column prop="sort" label="排序" width="80" align="right" />
+        <el-table-column label="操作" width="120" fixed="right">
           <template #default="{ row }">
-            <el-progress
-              :percentage="Number(row.level) || 0"
-              :stroke-width="12"
-              :color="progressColor"
-            />
-          </template>
-        </el-table-column>
-        <el-table-column prop="sort" label="排序" width="70" />
-        <el-table-column label="操作" width="150" fixed="right">
-          <template #default="{ row }">
-            <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
-            <el-button link type="danger" @click="remove(row)">删除</el-button>
+            <div class="row-actions">
+              <el-button link type="primary" size="small" @click="openEdit(row)">编辑</el-button>
+              <el-button link type="danger" size="small" @click="remove(row)">删除</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
-    </el-card>
+    </section>
 
-    <el-dialog v-model="dialogVisible" :title="form.id ? '编辑技能' : '新增技能'" width="480px">
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
-        <el-form-item label="分类" prop="category">
-          <el-select
-            v-model="form.category"
-            allow-create
-            filterable
-            default-first-option
-            placeholder="选择或输入新分类"
-            style="width: 100%"
-          >
-            <el-option v-for="c in categoryOptions" :key="c" :label="c" :value="c" />
-          </el-select>
+    <el-dialog v-model="dialog" :title="editing ? '编辑技能' : '新增技能'" width="520px">
+      <el-form label-position="top" :model="form">
+        <el-form-item label="分组"><el-input v-model="form.category" placeholder="如：前端开发" /></el-form-item>
+        <el-form-item label="技能名称"><el-input v-model="form.name" /></el-form-item>
+        <el-form-item label="熟练度">
+          <el-slider v-model="form.level" :min="0" :max="100" show-input />
         </el-form-item>
-        <el-form-item label="技能名称" prop="name">
-          <el-input v-model="form.name" maxlength="50" placeholder="如：Java / Vue / MySQL" />
-        </el-form-item>
-        <el-form-item label="熟练度" prop="level">
-          <el-slider v-model="form.level" show-input :min="0" :max="100" :step="1" />
-        </el-form-item>
-        <el-form-item label="排序">
-          <el-input-number v-model="form.sort" :min="0" :max="9999" />
-        </el-form-item>
+        <el-form-item label="排序号"><el-input-number v-model="form.sort" :min="0" /></el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="save">确定</el-button>
+        <el-button @click="dialog = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submit">保存</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getSkills, createSkill, updateSkill, deleteSkill } from '@/api'
+import { api } from '@/api'
 import { useVersionScope } from '@/composables/useVersionScope'
-import VersionBar from '@/components/admin/VersionBar.vue'
 
-const { versions, currentVersionId } = useVersionScope()
+const { currentVersionId } = useVersionScope()
+const list = ref([])
 const loading = ref(false)
 const saving = ref(false)
-const list = ref([])
-const dialogVisible = ref(false)
-const formRef = ref()
+const dialog = ref(false)
+const editing = ref(false)
+const form = ref({})
 
-const emptyForm = () => ({ id: null, category: '后端', name: '', level: 80, sort: 0 })
-const form = reactive(emptyForm())
-
-const rules = {
-  category: [{ required: true, message: '请选择或输入分类', trigger: 'change' }],
-  name: [{ required: true, message: '请输入技能名称', trigger: 'blur' }]
+function emptyForm() {
+  return { id: null, versionId: currentVersionId.value, category: '', name: '', level: 80, sort: 0 }
 }
 
-const progressColor = [
-  { color: '#f56c6c', percentage: 50 },
-  { color: '#e6a23c', percentage: 75 },
-  { color: '#67c23a', percentage: 100 }
-]
-
-const categoryOptions = computed(() => {
-  const set = new Set()
-  list.value.forEach((s) => s.category && set.add(s.category))
-  // 常用分类兜底
-  ;['前端', '后端', '数据库', '运维', '工具'].forEach((c) => set.add(c))
-  return Array.from(set)
-})
-
-async function loadList() {
+async function load() {
   if (!currentVersionId.value) return
   loading.value = true
   try {
-    const res = await getSkills(currentVersionId.value)
+    const res = await api.skill.list(currentVersionId.value)
     list.value = res.data || []
   } finally {
     loading.value = false
   }
 }
 
-function openDialog(row) {
-  Object.assign(form, emptyForm(), row ? { ...row } : {})
-  dialogVisible.value = true
+function openCreate() {
+  editing.value = false
+  form.value = emptyForm()
+  dialog.value = true
 }
 
-async function save() {
-  await formRef.value.validate()
+function openEdit(row) {
+  editing.value = true
+  form.value = { ...emptyForm(), ...row }
+  dialog.value = true
+}
+
+async function submit() {
   saving.value = true
   try {
-    const payload = { ...form, versionId: currentVersionId.value }
-    if (form.id) {
-      await updateSkill(payload)
-    } else {
-      await createSkill(payload)
-    }
-    ElMessage.success('保存成功')
-    dialogVisible.value = false
-    loadList()
+    const payload = { ...form.value, versionId: currentVersionId.value }
+    if (editing.value) await api.skill.update(payload)
+    else await api.skill.create(payload)
+    dialog.value = false
+    ElMessage.success('已保存')
+    await load()
+  } catch (e) {
+    ElMessage.error(e.msg || '保存失败')
   } finally {
     saving.value = false
   }
 }
 
 async function remove(row) {
-  await ElMessageBox.confirm(`确定删除技能「${row.name}」吗？`, '提示', { type: 'warning' })
-  await deleteSkill(row.id)
-  ElMessage.success('删除成功')
-  loadList()
+  try {
+    await ElMessageBox.confirm(`确认删除「${row.name}」吗？`, '提示', { type: 'warning' })
+    await api.skill.delete(row.id)
+    ElMessage.success('已删除')
+    await load()
+  } catch (e) {
+    if (e !== 'cancel' && e !== 'close') ElMessage.error(e.msg || '删除失败')
+  }
 }
 
-watch(currentVersionId, () => loadList(), { immediate: false })
+onMounted(load)
+watch(currentVersionId, load)
 </script>
 
 <style scoped>
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
+.page { display: flex; flex-direction: column; gap: 16px; }
+.page-heading { display: flex; align-items: flex-end; justify-content: space-between; }
+h2 { font-size: 20px; }
+.page-heading p { margin: 4px 0 0; color: var(--color-text-secondary); font-size: 12px; }
+.panel { padding: 6px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-card); }
 </style>

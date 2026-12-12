@@ -1,10 +1,11 @@
 # =====================================================================
-# 公共配置。jar 默认激活 prod（生产环境）：
-#   生产：java -jar resume-backend.jar
-#   本地开发：SPRING_PROFILES_ACTIVE=default java -jar resume-backend.jar
+# 公共配置。jar 默认激活 prod（云服务器直接 java -jar 即可，零参数）：
+#   云服务器：java -jar resume-backend.jar
+#   本地开发：SPRING_PROFILES_ACTIVE=default MYSQL_PORT=3307 MYSQL_PASSWORD=root123 java -jar resume-backend.jar
+#   （profile=default 时只读本文件，使用下方本地库默认值）
 # =====================================================================
 server:
-  port: ${SERVER_PORT:8081}
+  port: ${SERVER_PORT:8080}
   servlet:
     context-path: /
 
@@ -15,13 +16,27 @@ spring:
     name: resume-backend
   datasource:
     driver-class-name: org.h2.Driver
-    url: jdbc:h2:file:${H2_DATA_DIR:./data/resume};MODE=MySQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=USER;INIT=RUNSCRIPT FROM 'classpath:schema.sql'
-    username: ${H2_USER:sa}
+    # H2 持久化模式：数据文件落在 ./data/resume.mv.db，重启不丢失
+    # MODE=MySQL 启用 MySQL 兼容语法；DATABASE_TO_LOWER 让表名/列名统一小写避免大小写敏感
+    url: jdbc:h2:file:${H2_DATA_DIR:./data}/resume;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;AUTO_RECONNECT=TRUE
+    username: ${H2_USERNAME:sa}
     password: ${H2_PASSWORD:}
+  # 注意：schema.sql 开头是 DROP TABLE，data.sql 会写入种子数据。
+  # 一旦自动执行就会把现有数据重置，因此这里固定为 never，
+  # 全新环境需要初始化时再手动执行这两个脚本。
+  sql:
+    init:
+      mode: never
+      schema-locations: classpath:schema.sql
+      data-locations: classpath:data.sql
+      encoding: UTF-8
+  # H2 控制台：开发时访问 /h2-console 可以用浏览器查看数据库
   h2:
     console:
-      enabled: ${H2_CONSOLE_ENABLED:false}
+      enabled: ${H2_CONSOLE_ENABLED:true}
       path: /h2-console
+      settings:
+        web-allow-others: true
   servlet:
     multipart:
       # PDF 简历导入与图片上传共用限制
@@ -34,9 +49,7 @@ spring:
 mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
-    # SQL 交给 slf4j 打印，级别由 logging.level 控制：
-    # StdOutImpl 会绕过日志级别，把语句和参数无条件写进标准输出
-    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
   global-config:
     db-config:
       id-type: auto
@@ -65,9 +78,7 @@ knife4j:
 app:
   jwt:
     # 生产环境务必通过环境变量 JWT_SECRET 覆盖为独立随机密钥
-    # 占位值本身不安全，但长度必须 ≥32 字节：HS256 密钥不足 32 字节时
-    # Keys.hmacShaKeyFor 抛 WeakKeyException，未设 JWT_SECRET 的本地启动会在 Bean 初始化阶段失败
-    secret: ${JWT_SECRET:dev-only-insecure-secret-please-change-me}
+    secret: ${JWT_SECRET:ZmFrZS1yZXN1bWUtand0LXNlY3JldC1rZXktZm9yLXByb2R1Y3Rpb24tMjAyNg==}
     # 管理员登录 token 有效期（毫秒），默认 60 天
     expire: ${JWT_EXPIRE:5184000000}
     # 访客专属链接令牌有效期（毫秒），默认 60 天；过期后访客需重新通过链接打开
@@ -85,19 +96,20 @@ app:
   visit:
     # 会话去重窗口（分钟）：同一访客该窗口内多次打开/刷新只计一次访问
     session-window-minutes: ${VISIT_SESSION_WINDOW_MINUTES:30}
-  # AI 大模型配置（OpenAI 兼容接口）。不配置则使用本地关键词问答
+  # AI 大模型配置（硅基流动 SiliconFlow，OpenAI 兼容接口）。api-key 留空时自动降级为本地关键词问答
   ai:
     # 对话补全接口
-    api-url: ${AI_API_URL:}
+    api-url: ${AI_API_URL:https://api.siliconflow.cn/v1/chat/completions}
     api-key: ${AI_API_KEY:}
-    model: ${AI_MODEL:}
-    # PDF 导入专用模型
-    import-model: ${AI_IMPORT_MODEL:}
-    timeout: 30000
-    # 向量嵌入接口。embed-url 留空则跳过向量检索，直接用全量知识库
-    embed-url: ${AI_EMBED_URL:}
-    embed-model: ${AI_EMBED_MODEL:}
-    # 单次嵌入批量大小
+    model: ${AI_MODEL:Qwen/Qwen2.5-7B-Instruct}
+    # PDF 导入专用模型：结构化抽取要求输出稳定、速度快，14B 在硅基流动上表现更好
+    import-model: ${AI_IMPORT_MODEL:Qwen/Qwen2.5-14B-Instruct}
+    # 接口超时，单位毫秒（前端页面按「秒」填写，保存时换算为毫秒）
+    timeout: ${AI_TIMEOUT:30000}
+    # 向量嵌入接口（RAG 语义检索）。embed-url 留空则跳过向量检索，直接用全量知识库
+    embed-url: ${AI_EMBED_URL:https://api.siliconflow.cn/v1/embeddings}
+    embed-model: ${AI_EMBED_MODEL:BAAI/bge-large-zh-v1.5}
+    # 单次嵌入批量大小（bge-large-zh 单条上限 512 token，知识块均较短）
     embed-batch-size: 16
     # 每次问答检索的最相关知识块数量
     retrieve-top-k: 6

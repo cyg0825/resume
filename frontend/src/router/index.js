@@ -1,108 +1,70 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
+import { hasAccess, setShareAccess } from '@/utils/share'
+import { api } from '@/api'
+
+// 本机直接打开应用（http://127.0.0.1:8080）时，自动换取一个可用访问令牌，
+// 避免每次都要手动点专属链接。只在第一次尝试，失败后走正常拦截页。
+let autoAccessTried = false
+
+async function autoGrantAccess() {
+  if (autoAccessTried) return false
+  autoAccessTried = true
+  try {
+    const latest = await api.share.latest()
+    const token = latest?.data?.token
+    if (!token) return false
+    const access = await api.share.access(token)
+    setShareAccess(access?.data || {})
+    return hasAccess()
+  } catch {
+    return false
+  }
+}
 
 const routes = [
   {
-    path: '/',
-    name: 'Home',
-    component: () => import('@/views/home/ResumeHome.vue'),
-    meta: { title: '个人简历', requiresShare: true }
-  },
-  {
-    // 专属链接唯一入口：校验通过后跳转首页
     path: '/r/:token',
-    name: 'ShareEntry',
+    name: 'share-entry',
     component: () => import('@/views/home/ShareEntry.vue'),
-    meta: { title: '正在打开简历…' }
+    meta: { title: '专属链接验证' }
   },
   {
     path: '/blocked',
-    name: 'Blocked',
+    name: 'blocked',
     component: () => import('@/views/home/BlockedHome.vue'),
-    meta: { title: '无法访问' }
-  },
-  {
-    path: '/honor/:id',
-    name: 'HonorDetail',
-    component: () => import('@/views/home/HonorDetail.vue'),
-    meta: { title: '荣誉证书详情', requiresShare: true }
+    meta: { title: '访问受限' }
   },
   {
     path: '/login',
-    name: 'Login',
+    name: 'login',
     component: () => import('@/views/admin/Login.vue'),
-    meta: { title: '管理员登录' }
+    meta: { title: '后台登录' }
+  },
+  {
+    path: '/',
+    name: 'home',
+    component: () => import('@/views/home/ResumeHome.vue'),
+    meta: { title: '个人简历', requiresAccess: true }
   },
   {
     path: '/admin',
     component: () => import('@/layouts/AdminLayout.vue'),
     redirect: '/admin/dashboard',
+    meta: { requiresAdmin: true },
     children: [
-      {
-        path: 'dashboard',
-        name: 'Dashboard',
-        component: () => import('@/views/admin/Dashboard.vue'),
-        meta: { title: '数据概览', icon: 'DataLine' }
-      },
-      {
-        path: 'profile',
-        name: 'AdminProfile',
-        component: () => import('@/views/admin/ProfileEdit.vue'),
-        meta: { title: '基本信息', icon: 'User' }
-      },
-      {
-        path: 'education',
-        name: 'AdminEducation',
-        component: () => import('@/views/admin/EducationManage.vue'),
-        meta: { title: '教育经历', icon: 'School' }
-      },
-      {
-        path: 'experience',
-        name: 'AdminExperience',
-        component: () => import('@/views/admin/ExperienceManage.vue'),
-        meta: { title: '工作/项目', icon: 'Briefcase' }
-      },
-      {
-        path: 'skill',
-        name: 'AdminSkill',
-        component: () => import('@/views/admin/SkillManage.vue'),
-        meta: { title: '技能管理', icon: 'Histogram' }
-      },
-      {
-        path: 'honor',
-        name: 'AdminHonor',
-        component: () => import('@/views/admin/HonorManage.vue'),
-        meta: { title: '荣誉证书', icon: 'Trophy' }
-      },
-      {
-        path: 'portfolio',
-        name: 'AdminPortfolio',
-        component: () => import('@/views/admin/PortfolioManage.vue'),
-        meta: { title: '作品集', icon: 'Picture' }
-      },
-      {
-        path: 'ai-history',
-        name: 'AdminAiHistory',
-        component: () => import('@/views/admin/AiHistory.vue'),
-        meta: { title: 'AI 问答记录', icon: 'ChatLineRound' }
-      },
-      {
-        path: 'version',
-        name: 'AdminVersion',
-        component: () => import('@/views/admin/VersionManage.vue'),
-        meta: { title: '简历版本', icon: 'Files' }
-      },
-      {
-        path: 'share',
-        name: 'AdminShare',
-        component: () => import('@/views/admin/ShareLinkManage.vue'),
-        meta: { title: '专属链接', icon: 'Link' }
-      },
-      {
-        path: 'theme',
-        name: 'AdminTheme',
-        component: () => import('@/views/admin/ThemeSetting.vue'),
-        meta: { title: '主题与站点', icon: 'Brush' }
-      }
+      { path: 'dashboard', name: 'dashboard', component: () => import('@/views/admin/Dashboard.vue'), meta: { title: '数据概览' } },
+      { path: 'profile', name: 'profile', component: () => import('@/views/admin/ProfileEdit.vue'), meta: { title: '基本信息' } },
+      { path: 'educations', name: 'educations', component: () => import('@/views/admin/EducationManage.vue'), meta: { title: '教育经历' } },
+      { path: 'experiences', name: 'experiences', component: () => import('@/views/admin/ExperienceManage.vue'), meta: { title: '工作 / 项目' } },
+      { path: 'skills', name: 'skills', component: () => import('@/views/admin/SkillManage.vue'), meta: { title: '技能管理' } },
+      { path: 'honors', name: 'honors', component: () => import('@/views/admin/HonorManage.vue'), meta: { title: '荣誉证书' } },
+      { path: 'portfolios', name: 'portfolios', component: () => import('@/views/admin/PortfolioManage.vue'), meta: { title: '作品集' } },
+      { path: 'ai-history', name: 'ai-history', component: () => import('@/views/admin/AiHistory.vue'), meta: { title: 'AI 问答记录' } },
+      { path: 'ai-settings', redirect: '/admin/site' },
+      { path: 'versions', name: 'versions', component: () => import('@/views/admin/VersionManage.vue'), meta: { title: '简历版本' } },
+      { path: 'share-links', name: 'share-links', component: () => import('@/views/admin/ShareLinkManage.vue'), meta: { title: '专属链接' } },
+      { path: 'site', name: 'site', component: () => import('@/views/admin/SiteConfig.vue'), meta: { title: '主题与站点' } },
+      { path: 'account', name: 'account', component: () => import('@/views/admin/Account.vue'), meta: { title: '账号设置' } }
     ]
   },
   { path: '/:pathMatch(.*)*', redirect: '/' }
@@ -111,32 +73,38 @@ const routes = [
 const router = createRouter({
   history: createWebHashHistory(),
   routes,
-  scrollBehavior() {
-    return { top: 0 }
-  }
+  scrollBehavior: () => ({ top: 0 })
 })
 
-// 全局前置守卫：
-// - 后台页面需要管理员登录；已登录时访问登录页直接进后台
-// - 简历页面（requiresShare）需持有管理员令牌或专属链接访客令牌，否则进入拦截页
-router.beforeEach((to, from, next) => {
-  document.title = to.meta.title ? `${to.meta.title} - 个人简历` : '个人简历'
-  const token = localStorage.getItem('token')
-  if (to.path.startsWith('/admin')) {
-    if (!token) {
-      next({ path: '/login', query: { redirect: to.fullPath } })
-      return
-    }
+router.beforeEach(async (to, from, next) => {
+  const adminToken = localStorage.getItem('token')
+
+  if (to.meta.requiresAdmin && !adminToken) {
+    next({ path: '/login', query: { redirect: to.fullPath } })
+    return
   }
-  if (to.path === '/login' && token) {
+
+  if (to.path === '/login' && adminToken) {
     next('/admin/dashboard')
     return
   }
-  if (to.meta.requiresShare && !token && !localStorage.getItem('resume-share-token')) {
+
+  if (to.meta.requiresAccess && !hasAccess()) {
+    if (await autoGrantAccess()) {
+      next({ path: to.fullPath, replace: true })
+      return
+    }
     next({ path: '/blocked', query: { reason: 'forbidden' } })
     return
   }
+
   next()
+})
+
+router.afterEach((to) => {
+  if (to.meta.title) {
+    document.title = `${to.meta.title} - 个人简历`
+  }
 })
 
 export default router

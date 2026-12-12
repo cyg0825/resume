@@ -15,24 +15,23 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.core.io.support.EncodedResource;
-import org.springframework.jdbc.datasource.init.ScriptException;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 import javax.sql.DataSource;
-import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 
 /**
  * 启动时基础数据兜底初始化：
- * - 示例简历内容（data.sql）：仅当 resume_version 为空时导入一次
- * - 默认管理员账号（user 表为空时创建，用户名/密码来自 app.admin.* 配置项）
+ * - 空库自动建表（user 表不存在时执行 schema.sql，仅首次，不重置已有数据）
+ * - 默认管理员账号（user 表为空时创建，用户名/密码来自配置，默认 admin/admin123）
  * - 默认简历版本（id=1）及其空白个人信息
  * - 默认站点配置（id=1）
- * 每一步都先看表里有没有数据，因此反复重启不会覆盖运行期改过的内容。
+ * 注意：示例简历内容由 SQL 脚本导入，这里只保证系统可登录、可运行。
  */
 @Slf4j
 @Component
@@ -54,34 +53,36 @@ public class DataInitializer implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        seedDemoDataIfEmpty();
+        ensureSchema();
         initAdmin();
         initDefaultVersion();
         initSiteConfig();
     }
 
     /**
-     * 示例简历内容只在空库灌一次：有版本记录说明这套库在用，重启不再动它。
-     * 范围边界一：data.sql 不入版本库，也不放在 resources 下（打进去就等于把真实简历带进镜像），
-     *              因此正常构建出的 jar 里没有这份脚本，导入直接跳过，由后面的兜底逻辑建空白版本。
-     * 范围边界二：如果手工把 resume_version 全删光，下次重启会把这份内容再灌一遍。
+     * 空库自动建表：仅在 user 表不存在时执行 schema.sql。
+     * 保证全新环境开箱即用；表已存在时直接跳过，绝不重置已有数据。
      */
-    private void seedDemoDataIfEmpty() {
-        Long versionCount = versionMapper.selectCount(null);
-        if (versionCount != null && versionCount > 0) {
+    private void ensureSchema() {
+        if (tableExists("user")) {
             return;
         }
-        ClassPathResource script = new ClassPathResource("data.sql");
-        if (!script.exists()) {
-            log.info("未找到 data.sql（该文件不入库），跳过简历内容导入，按空白版本兜底");
-            return;
-        }
-        try (Connection connection = dataSource.getConnection()) {
-            ScriptUtils.executeSqlScript(connection,
-                    new EncodedResource(script, StandardCharsets.UTF_8));
-            log.info("简历内容脚本已导入（触发条件：resume_version 为空）");
-        } catch (SQLException | ScriptException e) {
-            log.error("简历内容脚本导入失败，改由兜底逻辑创建空白版本: {}", e.getMessage());
+        ResourceDatabasePopulator populator =
+                new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        populator.execute(dataSource);
+        log.info("检测到空数据库，已自动执行 schema.sql 建表");
+    }
+
+    private boolean tableExists(String tableName) {
+        try (Connection conn = dataSource.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(
+                     "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE LOWER(TABLE_NAME) = '"
+                             + tableName.toLowerCase() + "'")) {
+            return rs.next() && rs.getInt(1) > 0;
+        } catch (SQLException e) {
+            log.warn("检查表 {} 是否存在时出错: {}", tableName, e.getMessage());
+            return false;
         }
     }
 
@@ -121,7 +122,7 @@ public class DataInitializer implements CommandLineRunner {
             if (profileCount == null || profileCount == 0) {
                 Profile profile = new Profile();
                 profile.setVersionId(1L);
-                profile.setName("张三");
+                profile.setName("张明远");
                 profile.setJobTitle("全栈工程师");
                 profile.setSlogan("持续学习，热爱技术");
                 profileMapper.insert(profile);

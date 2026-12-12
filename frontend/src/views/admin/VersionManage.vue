@@ -1,398 +1,186 @@
 <template>
-  <el-card shadow="never">
-    <template #header>
-      <div class="card-header">
-        <span>简历版本管理</span>
-        <div class="header-actions">
-          <el-button @click="openImport">
-            <el-icon><UploadFilled /></el-icon>&nbsp;导入 PDF 简历
-          </el-button>
-          <el-button type="primary" @click="openCreate">
-            <el-icon><Plus /></el-icon>&nbsp;创建新版本
-          </el-button>
-        </div>
+  <div class="page">
+    <div class="page-heading">
+      <div><h2>简历版本</h2><p>为不同岗位维护多份简历内容</p></div>
+      <el-button type="primary" @click="openCreate">新建版本</el-button>
+    </div>
+
+    <section class="panel">
+      <el-table :data="list" size="small" v-loading="loading" empty-text="暂无版本">
+        <el-table-column prop="id" label="ID" width="70" />
+        <el-table-column prop="versionName" label="版本名称" min-width="160" />
+        <el-table-column prop="description" label="说明" min-width="220" show-overflow-tooltip />
+        <el-table-column label="默认" width="90">
+          <template #default="{ row }">
+            <el-tag v-if="row.isDefault === 1" size="small" type="success">当前默认</el-tag>
+            <span v-else>—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="更新时间" width="170">
+          <template #default="{ row }">{{ formatTime(row.updateTime) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="240" fixed="right">
+          <template #default="{ row }">
+            <div class="row-actions">
+              <el-button link type="primary" size="small" @click="preview(row)">预览</el-button>
+              <el-button link size="small" @click="openEdit(row)">编辑</el-button>
+              <el-button link size="small" :disabled="row.isDefault === 1" @click="setDefault(row)">默认</el-button>
+              <el-button link type="danger" size="small" :disabled="row.isDefault === 1" @click="remove(row)">删除</el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
+
+    <section class="panel import-panel">
+      <div>
+        <h3>从 PDF 导入简历</h3>
+        <p>上传 PDF 后由大模型抽取内容并生成新版本，生成结果可在列表中继续校对。</p>
       </div>
-    </template>
+      <div class="import-actions">
+        <el-upload :show-file-list="false" :before-upload="importPdf" accept="application/pdf">
+          <el-button :loading="importing">选择 PDF 并导入</el-button>
+        </el-upload>
+      </div>
+      <pre v-if="importResult">{{ importResult }}</pre>
+    </section>
 
-    <el-table :data="list" v-loading="loading" stripe>
-      <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="versionName" label="版本名称" min-width="160">
-        <template #default="{ row }">
-          <strong>{{ row.versionName }}</strong>
-          <el-tag v-if="row.isDefault === 1" type="success" size="small" style="margin-left: 8px">
-            当前默认
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="description" label="说明" min-width="220" show-overflow-tooltip />
-      <el-table-column label="创建时间" width="180">
-        <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
-      </el-table-column>
-      <el-table-column label="操作" width="340" fixed="right">
-        <template #default="{ row }">
-          <el-button
-            link type="success"
-            :disabled="row.isDefault === 1"
-            @click="setDefault(row)"
-          >设为默认</el-button>
-          <el-button link type="primary" @click="edit(row)">重命名</el-button>
-          <el-button link type="primary" @click="previewVersion(row)">预览</el-button>
-          <el-button
-            link type="danger"
-            :disabled="row.isDefault === 1"
-            @click="remove(row)"
-          >删除</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-
-    <!-- 创建版本对话框 -->
-    <el-dialog v-model="createVisible" title="创建简历版本" width="520px">
-      <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-width="100px">
-        <el-form-item label="版本名称" prop="versionName">
-          <el-input v-model="createForm.versionName" placeholder="如：前端开发版 / Java 后端版"
-                    maxlength="100" />
-        </el-form-item>
-        <el-form-item label="版本说明">
-          <el-input v-model="createForm.description" type="textarea" :rows="2"
-                    placeholder="该版本的定位说明" maxlength="500" />
-        </el-form-item>
-        <el-form-item label="复制内容自">
-          <el-select v-model="createForm.sourceVersionId" clearable placeholder="留空则创建空白版本"
-                     style="width: 100%">
-            <el-option
-              v-for="v in list"
-              :key="v.id"
-              :value="v.id"
-              :label="v.versionName + (v.isDefault === 1 ? '（默认）' : '')"
-            />
+    <el-dialog v-model="dialog" :title="editing ? '编辑版本' : '新建版本'" width="560px">
+      <el-form label-position="top" :model="form">
+        <el-form-item label="版本名称"><el-input v-model="form.versionName" placeholder="如：前端工程师版" /></el-form-item>
+        <el-form-item label="说明"><el-input v-model="form.description" type="textarea" :rows="3" /></el-form-item>
+        <el-form-item v-if="!editing" label="从已有版本克隆">
+          <el-select v-model="form.sourceVersionId" clearable placeholder="不克隆，创建空版本">
+            <el-option v-for="item in list" :key="item.id" :label="item.versionName" :value="item.id" />
           </el-select>
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="createVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="confirmCreate">创建</el-button>
+        <el-button @click="dialog = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submit">保存</el-button>
       </template>
     </el-dialog>
-
-    <!-- PDF 导入对话框 -->
-    <el-dialog v-model="importVisible" title="导入 PDF 简历" width="540px" @closed="resetImport">
-      <el-alert
-        type="info"
-        :closable="false"
-        show-icon
-        title="AI 会自动识别 PDF 中的个人信息、教育、工作/项目经历、技能与荣誉，生成一个全新的简历版本，不会覆盖任何现有版本。导入后请校对内容，确认无误再设为默认。"
-        style="margin-bottom: 16px"
-      />
-
-      <el-upload
-        ref="uploadRef"
-        drag
-        :auto-upload="false"
-        accept=".pdf"
-        :limit="1"
-        :file-list="pdfFileList"
-        :on-change="onPdfChange"
-        :on-exceed="onPdfExceed"
-      >
-        <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
-        <div class="el-upload__text">拖拽 PDF 到此处，或<em>点击选择</em></div>
-        <template #tip>
-          <div class="el-upload__tip">仅支持文字版 PDF，单文件不超过 10MB；扫描件/纯图片 PDF 无法识别</div>
-        </template>
-      </el-upload>
-
-      <div v-if="importing" class="import-progress">
-        <el-progress :percentage="uploadPct" :status="uploadPct >= 100 ? 'success' : ''" />
-        <p class="import-hint">
-          {{ uploadPct >= 100 ? '文件已上传，AI 正在解析简历内容，通常需要 20~90 秒，请耐心等待…' : '正在上传文件…' }}
-        </p>
-      </div>
-
-      <el-result
-        v-if="importResult"
-        icon="success"
-        :title="`已生成新版本：${importResult.versionName}`"
-        sub-title="请前往各栏目校对识别内容，确认无误后再将其设为默认版本"
-      >
-        <template #extra>
-          <div class="result-counts">
-            <el-tag
-              v-for="(count, key) in importResult.counts"
-              :key="key"
-              type="info"
-              effect="plain"
-              size="large"
-            >
-              {{ countLabels[key] || key }} {{ count }} 条
-            </el-tag>
-          </div>
-        </template>
-      </el-result>
-
-      <template #footer>
-        <el-button @click="importVisible = false">关闭</el-button>
-        <el-button v-if="importResult" @click="previewImported">预览新版本</el-button>
-        <el-button
-          type="primary"
-          :loading="importing"
-          :disabled="!currentPdfFile || importing"
-          @click="startImport"
-        >{{ importing ? '导入中…' : '开始导入' }}</el-button>
-      </template>
-    </el-dialog>
-
-    <!-- 重命名对话框 -->
-    <el-dialog v-model="editVisible" title="编辑版本" width="480px">
-      <el-form label-width="90px">
-        <el-form-item label="版本名称">
-          <el-input v-model="editForm.versionName" maxlength="100" />
-        </el-form-item>
-        <el-form-item label="版本说明">
-          <el-input v-model="editForm.description" type="textarea" :rows="2" maxlength="500" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="editVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="confirmEdit">保存</el-button>
-      </template>
-    </el-dialog>
-  </el-card>
+  </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import {
-  getVersions,
-  createVersion,
-  updateVersion,
-  setDefaultVersion,
-  deleteVersion,
-  importResumePdf
-} from '@/api'
+import { api } from '@/api'
+import { useVersionScope } from '@/composables/useVersionScope'
 
+const router = useRouter()
+const { versions, loadVersions, currentVersionId } = useVersionScope()
+const list = ref([])
 const loading = ref(false)
 const saving = ref(false)
-const list = ref([])
-
-/* ==================== PDF 导入 ==================== */
-const importVisible = ref(false)
 const importing = ref(false)
-const uploadRef = ref()
-const currentPdfFile = ref(null)
-const pdfFileList = ref([])
-const uploadPct = ref(0)
-const importResult = ref(null)
-const MAX_PDF_SIZE = 10 * 1024 * 1024
+const dialog = ref(false)
+const editing = ref(false)
+const importResult = ref('')
+const form = ref({})
 
-const countLabels = {
-  education: '教育经历',
-  workExperience: '工作经历',
-  projectExperience: '项目经历',
-  skill: '技能',
-  honor: '荣誉'
+function formatTime(value) {
+  return value ? String(value).replace('T', ' ').slice(0, 19) : ''
 }
 
-function openImport() {
-  resetImport()
-  importVisible.value = true
-}
-
-function pickPdf(fileLike) {
-  if (!fileLike || !fileLike.name) return false
-  if (!fileLike.name.toLowerCase().endsWith('.pdf')) {
-    ElMessage.error('仅支持 PDF 格式文件')
-    return false
-  }
-  if (fileLike.size > MAX_PDF_SIZE) {
-    ElMessage.error('文件大小不能超过 10MB')
-    return false
-  }
-  currentPdfFile.value = fileLike.raw || fileLike
-  importResult.value = null
-  uploadPct.value = 0
-  return true
-}
-
-function onPdfChange(file, fileList) {
-  if (pickPdf(file)) {
-    pdfFileList.value = fileList.slice(-1)
-  } else {
-    pdfFileList.value = []
-    uploadRef.value?.clearFiles()
-  }
-}
-
-function onPdfExceed(files) {
-  uploadRef.value?.clearFiles()
-  const raw = files[0]
-  if (raw && raw.name.toLowerCase().endsWith('.pdf') && raw.size <= MAX_PDF_SIZE) {
-    uploadRef.value?.handleStart(raw)
-  } else if (raw) {
-    ElMessage.error(raw.name.toLowerCase().endsWith('.pdf') ? '文件大小不能超过 10MB' : '仅支持 PDF 格式文件')
-  }
-}
-
-async function startImport() {
-  if (!currentPdfFile.value) {
-    ElMessage.warning('请先选择 PDF 文件')
-    return
-  }
-  importing.value = true
-  uploadPct.value = 0
-  try {
-    const res = await importResumePdf(currentPdfFile.value, (e) => {
-      if (e.total) {
-        // 预留 5% 给 AI 解析阶段，避免进度条提前到 100%
-        uploadPct.value = Math.min(95, Math.round((e.loaded / e.total) * 95))
-      }
-    })
-    uploadPct.value = 100
-    importResult.value = res.data
-    ElMessage.success('PDF 导入成功')
-    await loadList()
-  } finally {
-    importing.value = false
-  }
-}
-
-function previewImported() {
-  if (importResult.value?.versionId) {
-    window.open(`/#/?versionId=${importResult.value.versionId}`, '_blank')
-  }
-}
-
-function resetImport() {
-  currentPdfFile.value = null
-  pdfFileList.value = []
-  uploadPct.value = 0
-  importResult.value = null
-  uploadRef.value?.clearFiles()
-}
-
-const createVisible = ref(false)
-const editVisible = ref(false)
-const createFormRef = ref()
-const createForm = reactive({ versionName: '', description: '', sourceVersionId: null })
-const createRules = {
-  versionName: [{ required: true, message: '请输入版本名称', trigger: 'blur' }]
-}
-const editForm = reactive({ id: null, versionName: '', description: '' })
-
-function formatTime(t) {
-  return t ? String(t).replace('T', ' ').slice(0, 16) : ''
-}
-
-async function loadList() {
+async function load() {
   loading.value = true
   try {
-    const res = await getVersions()
+    const res = await api.version.list()
     list.value = res.data || []
+    versions.value = list.value
   } finally {
     loading.value = false
   }
 }
 
 function openCreate() {
-  Object.assign(createForm, {
-    versionName: '',
-    description: '',
-    sourceVersionId: list.value.find((v) => v.isDefault === 1)?.id || null
-  })
-  createVisible.value = true
+  editing.value = false
+  form.value = { id: null, versionName: '', description: '', sourceVersionId: '' }
+  dialog.value = true
 }
 
-async function confirmCreate() {
-  await createFormRef.value.validate()
-  saving.value = true
-  try {
-    await createVersion({ ...createForm })
-    ElMessage.success('版本创建成功')
-    createVisible.value = false
-    loadList()
-  } finally {
-    saving.value = false
+function openEdit(row) {
+  editing.value = true
+  form.value = { id: row.id, versionName: row.versionName, description: row.description }
+  dialog.value = true
+}
+
+async function submit() {
+  if (!form.value.versionName?.trim()) {
+    ElMessage.warning('请填写版本名称')
+    return
   }
-}
-
-function previewVersion(row) {
-  window.open(`/#/?versionId=${row.id}`, '_blank')
-}
-
-function edit(row) {
-  Object.assign(editForm, { id: row.id, versionName: row.versionName, description: row.description })
-  editVisible.value = true
-}
-
-async function confirmEdit() {
   saving.value = true
   try {
-    await updateVersion({ ...editForm })
-    ElMessage.success('保存成功')
-    editVisible.value = false
-    loadList()
+    if (editing.value) await api.version.update(form.value)
+    else await api.version.create(form.value)
+    dialog.value = false
+    ElMessage.success('已保存')
+    await load()
+  } catch (e) {
+    ElMessage.error(e.msg || '保存失败')
   } finally {
     saving.value = false
   }
 }
 
 async function setDefault(row) {
-  await ElMessageBox.confirm(
-    `确定将「${row.versionName}」设为默认展示版本吗？访客首页将立即切换。`,
-    '切换默认版本',
-    { type: 'warning', confirmButtonText: '切换' }
-  )
-  await setDefaultVersion(row.id)
-  ElMessage.success('默认版本已切换')
-  loadList()
+  try {
+    await api.version.setDefault(row.id)
+    ElMessage.success('已切换默认版本')
+    await Promise.all([load(), loadVersions()])
+  } catch (e) {
+    ElMessage.error(e.msg || '操作失败')
+  }
 }
 
 async function remove(row) {
-  await ElMessageBox.confirm(
-    `确定删除版本「${row.versionName}」吗？该版本下的所有简历内容将一并删除，且不可恢复！`,
-    '删除版本',
-    { type: 'error', confirmButtonText: '永久删除' }
-  )
-  await deleteVersion(row.id)
-  ElMessage.success('删除成功')
-  loadList()
+  try {
+    await ElMessageBox.confirm(`确认删除「${row.versionName}」吗？`, '提示', { type: 'warning' })
+    await api.version.delete(row.id)
+    if (currentVersionId.value === row.id) localStorage.removeItem('currentVersionId')
+    ElMessage.success('已删除')
+    await Promise.all([load(), loadVersions()])
+  } catch (e) {
+    if (e !== 'cancel' && e !== 'close') ElMessage.error(e.msg || '删除失败')
+  }
 }
 
-onMounted(loadList)
+function preview(row) {
+  router.push({ path: '/', query: { versionId: row.id } })
+}
+
+async function importPdf(file) {
+  importing.value = true
+  importResult.value = ''
+  try {
+    const res = await api.importResume.pdf(file)
+    importResult.value = JSON.stringify(res.data || {}, null, 2)
+    ElMessage.success('导入完成，请检查新版本')
+    await load()
+  } catch (e) {
+    ElMessage.error(e.msg || '导入失败')
+  } finally {
+    importing.value = false
+  }
+  return false
+}
+
+onMounted(load)
 </script>
 
 <style scoped>
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.header-actions {
-  display: flex;
-  gap: 10px;
-}
-
-.import-progress {
-  margin-top: 18px;
-  padding: 14px 18px 6px;
-  background: var(--el-fill-color-light);
-  border-radius: 10px;
-}
-
-.import-hint {
-  margin: 10px 0 8px;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
-  text-align: center;
-}
-
-.result-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: center;
-  max-width: 380px;
-}
+.page { display: flex; flex-direction: column; gap: 16px; }
+.page-heading { display: flex; align-items: flex-end; justify-content: space-between; }
+h2 { font-size: 20px; }
+.page-heading p { margin: 4px 0 0; color: var(--color-text-secondary); font-size: 12px; }
+.panel { padding: 6px 12px 12px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-card); }
+.import-panel { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 18px; }
+.import-panel h3 { margin-bottom: 4px; }
+.import-panel p { margin: 0; color: var(--color-text-secondary); font-size: 12px; }
+.import-actions { margin-left: auto; }
+.import-panel pre { width: 100%; max-height: 220px; overflow: auto; padding: 12px; border-radius: 8px; background: var(--color-bg-soft); font-size: 11px; }
 </style>

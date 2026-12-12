@@ -1,49 +1,54 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
-import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import 'element-plus/dist/index.css'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
-
 import App from './App.vue'
 import router from './router'
+import { initTheme } from './store/theme'
 import './styles/theme.css'
 
 const app = createApp(App)
 
-// 全量注册 Element Plus 图标
-for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
-  app.component(key, component)
-}
+Object.entries(ElementPlusIconsVue).forEach(([name, component]) => {
+  app.component(name, component)
+})
 
 app.use(createPinia())
 app.use(router)
-app.use(ElementPlus, { locale: zhCn })
+app.use(ElementPlus)
+initTheme()
 
-// v-reveal：元素滚动进入视口时淡入上移（配合 theme.css 的 .reveal 样式）
 app.directive('reveal', {
   mounted(el) {
     el.classList.add('reveal')
+    const show = () => el.classList.add('reveal-in')
     if (typeof IntersectionObserver === 'undefined') {
-      el.classList.add('reveal-in')
+      show()
       return
     }
-    const io = new IntersectionObserver(
+    const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
           if (entry.isIntersecting) {
-            el.classList.add('reveal-in')
-            io.disconnect()
+            show()
+            observer.disconnect()
           }
         })
       },
       { threshold: 0.06, rootMargin: '0px 0px -36px 0px' }
     )
-    io.observe(el)
-    el._revealIO = io
+    observer.observe(el)
+    // 兜底：元素长时间未进入视口也照常显示，避免打印、截图、直接跳转时出现空白
+    el._revealTimer = window.setTimeout(() => {
+      show()
+      observer.disconnect()
+    }, 1500)
+    el._revealObserver = observer
   },
   unmounted(el) {
-    el._revealIO?.disconnect()
+    el._revealObserver?.disconnect()
+    clearTimeout(el._revealTimer)
   }
 })
 

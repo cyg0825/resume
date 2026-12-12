@@ -1,170 +1,146 @@
 <template>
-  <div>
-    <VersionBar v-model="currentVersionId" :versions="versions" />
+  <div class="page">
+    <div class="page-heading">
+      <div><h2>教育经历</h2><p>按当前版本维护学历信息</p></div>
+      <el-button type="primary" @click="openCreate">新增教育经历</el-button>
+    </div>
 
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-header">
-          <span>教育经历（{{ list.length }}）</span>
-          <el-button type="primary" :disabled="!currentVersionId" @click="openDialog()">
-            <el-icon><Plus /></el-icon>&nbsp;新增教育经历
-          </el-button>
-        </div>
-      </template>
-
-      <el-table :data="list" v-loading="loading" stripe>
-        <el-table-column prop="school" label="学校" min-width="150" />
-        <el-table-column prop="major" label="专业" min-width="120" />
-        <el-table-column prop="degree" label="学历" width="90" />
-        <el-table-column label="时间" width="200">
-          <template #default="{ row }">
-            {{ row.startDate || '?' }} ~ {{ row.endDate || '至今' }}
-          </template>
+    <section class="panel">
+      <el-table :data="list" size="small" v-loading="loading" empty-text="暂无教育经历">
+        <el-table-column prop="school" label="学校" min-width="140" />
+        <el-table-column prop="degree" label="学位" width="100" />
+        <el-table-column prop="major" label="专业" min-width="140" />
+        <el-table-column label="时间" width="190">
+          <template #default="{ row }">{{ range(row.startDate, row.endDate) }}</template>
         </el-table-column>
-        <el-table-column prop="sort" label="排序" width="70" />
-        <el-table-column label="操作" width="150" fixed="right">
+        <el-table-column prop="sort" label="排序" width="80" align="right" />
+        <el-table-column label="操作" width="120" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
-            <el-button link type="danger" @click="remove(row)">删除</el-button>
+            <div class="row-actions">
+              <el-button link type="primary" size="small" @click="openEdit(row)">编辑</el-button>
+              <el-button link type="danger" size="small" @click="remove(row)">删除</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
-    </el-card>
+    </section>
 
-    <el-dialog v-model="dialogVisible" :title="form.id ? '编辑教育经历' : '新增教育经历'" width="560px">
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
-        <el-form-item label="学校" prop="school">
-          <el-input v-model="form.school" maxlength="100" />
-        </el-form-item>
-        <el-form-item label="专业" prop="major">
-          <el-input v-model="form.major" maxlength="100" />
-        </el-form-item>
-        <el-form-item label="学历" prop="degree">
-          <el-select v-model="form.degree" placeholder="请选择" style="width: 100%">
-            <el-option label="大专" value="大专" />
-            <el-option label="本科" value="本科" />
-            <el-option label="硕士" value="硕士" />
-            <el-option label="博士" value="博士" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="开始时间">
-          <el-date-picker
-            v-model="form.startDate"
-            type="date"
-            value-format="YYYY-MM-DD"
-            placeholder="开始日期"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="结束时间">
-          <el-date-picker
-            v-model="form.endDate"
-            type="date"
-            value-format="YYYY-MM-DD"
-            placeholder="留空表示至今"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="排序">
-          <el-input-number v-model="form.sort" :min="0" :max="9999" />
-        </el-form-item>
-        <el-form-item label="描述">
-          <el-input v-model="form.description" type="textarea" :rows="3" />
-        </el-form-item>
+    <el-dialog v-model="dialog" :title="editing ? '编辑教育经历' : '新增教育经历'" width="620px">
+      <el-form label-position="top" :model="form">
+        <div class="form-grid">
+          <el-form-item label="学校"><el-input v-model="form.school" /></el-form-item>
+          <el-form-item label="学位"><el-input v-model="form.degree" /></el-form-item>
+          <el-form-item label="专业" class="span-2"><el-input v-model="form.major" /></el-form-item>
+          <el-form-item label="开始日期">
+            <el-date-picker v-model="form.startDate" type="date" value-format="YYYY-MM-DD" />
+          </el-form-item>
+          <el-form-item label="结束日期">
+            <el-date-picker v-model="form.endDate" type="date" value-format="YYYY-MM-DD" />
+          </el-form-item>
+          <el-form-item label="排序号"><el-input-number v-model="form.sort" :min="0" /></el-form-item>
+        </div>
+        <el-form-item label="描述"><el-input v-model="form.description" type="textarea" :rows="4" /></el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="save">确定</el-button>
+        <el-button @click="dialog = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submit">保存</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import {
-  getEducations,
-  createEducation,
-  updateEducation,
-  deleteEducation
-} from '@/api'
+import { api } from '@/api'
 import { useVersionScope } from '@/composables/useVersionScope'
-import VersionBar from '@/components/admin/VersionBar.vue'
 
-const { versions, currentVersionId } = useVersionScope()
+const { currentVersionId } = useVersionScope()
+const list = ref([])
 const loading = ref(false)
 const saving = ref(false)
-const list = ref([])
-const dialogVisible = ref(false)
-const formRef = ref()
+const dialog = ref(false)
+const editing = ref(false)
+const form = ref({})
 
-const emptyForm = () => ({
-  id: null,
-  versionId: null,
-  school: '',
-  major: '',
-  degree: '本科',
-  startDate: '',
-  endDate: '',
-  description: '',
-  sort: 0
-})
-const form = reactive(emptyForm())
-
-const rules = {
-  school: [{ required: true, message: '请输入学校名称', trigger: 'blur' }]
+function emptyForm() {
+  return {
+    id: null,
+    versionId: currentVersionId.value,
+    school: '',
+    degree: '',
+    major: '',
+    startDate: '',
+    endDate: '',
+    description: '',
+    sort: 0
+  }
 }
 
-async function loadList() {
+function range(start, end) {
+  return `${String(start || '').slice(0, 10) || '—'} — ${String(end || '').slice(0, 10) || '至今'}`
+}
+
+async function load() {
   if (!currentVersionId.value) return
   loading.value = true
   try {
-    const res = await getEducations(currentVersionId.value)
+    const res = await api.education.list(currentVersionId.value)
     list.value = res.data || []
   } finally {
     loading.value = false
   }
 }
 
-function openDialog(row) {
-  Object.assign(form, emptyForm(), row ? { ...row } : {})
-  form.versionId = currentVersionId.value
-  dialogVisible.value = true
+function openCreate() {
+  editing.value = false
+  form.value = emptyForm()
+  dialog.value = true
 }
 
-async function save() {
-  await formRef.value.validate()
+function openEdit(row) {
+  editing.value = true
+  form.value = { ...emptyForm(), ...row }
+  dialog.value = true
+}
+
+async function submit() {
   saving.value = true
   try {
-    const payload = { ...form, versionId: currentVersionId.value }
-    if (form.id) {
-      await updateEducation(payload)
-    } else {
-      await createEducation(payload)
-    }
-    ElMessage.success('保存成功')
-    dialogVisible.value = false
-    loadList()
+    const payload = { ...form.value, versionId: currentVersionId.value }
+    if (editing.value) await api.education.update(payload)
+    else await api.education.create(payload)
+    dialog.value = false
+    ElMessage.success('已保存')
+    await load()
+  } catch (e) {
+    ElMessage.error(e.msg || '保存失败')
   } finally {
     saving.value = false
   }
 }
 
 async function remove(row) {
-  await ElMessageBox.confirm(`确定删除「${row.school}」吗？`, '提示', { type: 'warning' })
-  await deleteEducation(row.id)
-  ElMessage.success('删除成功')
-  loadList()
+  try {
+    await ElMessageBox.confirm(`确认删除「${row.school}」吗？`, '提示', { type: 'warning' })
+    await api.education.delete(row.id)
+    ElMessage.success('已删除')
+    await load()
+  } catch (e) {
+    if (e !== 'cancel' && e !== 'close') ElMessage.error(e.msg || '删除失败')
+  }
 }
 
-watch(currentVersionId, () => loadList(), { immediate: false })
+onMounted(load)
+watch(currentVersionId, load)
 </script>
 
 <style scoped>
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
+.page { display: flex; flex-direction: column; gap: 16px; }
+.page-heading { display: flex; align-items: flex-end; justify-content: space-between; }
+h2 { font-size: 20px; }
+.page-heading p { margin: 4px 0 0; color: var(--color-text-secondary); font-size: 12px; }
+.panel { padding: 6px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-card); }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+.span-2 { grid-column: 1 / -1; }
 </style>

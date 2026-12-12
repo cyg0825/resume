@@ -4,51 +4,50 @@ import com.example.resume.common.Result;
 import com.example.resume.entity.Skill;
 import com.example.resume.service.SkillService;
 import com.example.resume.service.VersionService;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.RequiredArgsConstructor;
-import org.springframework.web.bind.annotation.*;
-
 import java.util.List;
+import lombok.Generated;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
-@Tag(name = "05-技能特长", description = "技能列表查询与后台增删改")
 @RestController
-@RequestMapping("/api")
-@RequiredArgsConstructor
+@RequestMapping({"/api"})
 public class SkillController {
+   private final SkillService skillService;
+   private final VersionService versionService;
 
-    private final SkillService skillService;
-    private final VersionService versionService;
+   @GetMapping({"/skills"})
+   public Result<List<Skill>> list(@RequestParam(required = false) Long versionId) {
+      return Result.success(this.skillService.listByVersion(this.versionService.resolveVersionId(versionId)));
+   }
 
-    @Operation(summary = "技能列表【公开】")
-    @GetMapping("/skills")
-    public Result<List<Skill>> list(
-            @Parameter(description = "简历版本 ID，不传使用默认版本")
-            @RequestParam(required = false) Long versionId) {
-        return Result.success(
-                skillService.listByVersion(versionService.resolveVersionId(versionId)));
-    }
+   @PostMapping({"/admin/skills"})
+   public Result<Void> create(@RequestBody Skill skill) {
+      this.skillService.create(skill);
+      return Result.success();
+   }
 
-    @Operation(summary = "新增技能【JWT】", description = "level 为熟练度 0-100")
-    @PostMapping("/admin/skills")
-    public Result<Void> create(@RequestBody Skill skill) {
-        skillService.create(skill);
-        return Result.success();
-    }
+   @PutMapping({"/admin/skills"})
+   public Result<Void> update(@RequestBody Skill skill) {
+      this.skillService.update(skill);
+      return Result.success();
+   }
 
-    @Operation(summary = "修改技能【JWT】")
-    @PutMapping("/admin/skills")
-    public Result<Void> update(@RequestBody Skill skill) {
-        skillService.update(skill);
-        return Result.success();
-    }
+   @DeleteMapping({"/admin/skills/{id}"})
+   public Result<Void> delete(@PathVariable Long id) {
+      this.skillService.delete(id);
+      return Result.success();
+   }
 
-    @Operation(summary = "删除技能【JWT】")
-    @DeleteMapping("/admin/skills/{id}")
-    public Result<Void> delete(
-            @Parameter(description = "技能 ID") @PathVariable Long id) {
-        skillService.delete(id);
-        return Result.success();
-    }
+   @Generated
+   public SkillController(final SkillService skillService, final VersionService versionService) {
+      this.skillService = skillService;
+      this.versionService = versionService;
+   }
 }

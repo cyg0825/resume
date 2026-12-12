@@ -1,327 +1,185 @@
 <template>
-  <div>
-    <el-card shadow="never" class="owner-bar">
-      <div class="owner-row">
-        <span class="owner-label">
-          <el-icon><User /></el-icon>&nbsp;荣誉归属人：
-        </span>
-        <el-select
-          v-model="currentOwner"
-          filterable
-          allow-create
-          default-first-option
-          placeholder="选择姓名，或直接输入新姓名后回车"
-          class="owner-select"
-          @change="loadList"
-        >
-          <el-option v-for="name in owners" :key="name" :label="name" :value="name" />
+  <div class="page">
+    <div class="page-heading">
+      <div><h2>荣誉证书</h2><p>维护获奖与认证记录</p></div>
+      <el-button type="primary" @click="openCreate">新增荣誉</el-button>
+    </div>
+
+    <section class="panel">
+      <div class="filter-row">
+        <span>归属人</span>
+        <el-select v-model="owner" size="small" clearable placeholder="全部" @change="load">
+          <el-option v-for="item in owners" :key="item" :label="item" :value="item" />
         </el-select>
-        <span class="owner-tip">同一人名下的所有简历版本共享这里的荣誉</span>
       </div>
-    </el-card>
-
-    <el-card shadow="never" style="margin-top: 14px">
-      <template #header>
-        <div class="card-header">
-          <span>{{ currentOwner || '未选择归属人' }} 的荣誉证书（{{ list.length }}）</span>
-          <el-button type="primary" :disabled="!currentOwner" @click="openDialog()">
-            <el-icon><Plus /></el-icon>&nbsp;新增荣誉
-          </el-button>
-        </div>
-      </template>
-
-      <el-table :data="list" v-loading="loading" stripe>
-        <el-table-column label="证书图片" width="96">
+      <el-table :data="filteredList" size="small" v-loading="loading" empty-text="暂无荣誉记录">
+        <el-table-column prop="ownerName" label="归属人" width="110" />
+        <el-table-column prop="title" label="荣誉名称" min-width="180" />
+        <el-table-column prop="issuer" label="颁发机构" min-width="140" />
+        <el-table-column prop="level" label="级别" width="100" />
+        <el-table-column label="日期" width="120">
+          <template #default="{ row }">{{ formatDate(row.honorDate) }}</template>
+        </el-table-column>
+        <el-table-column prop="sort" label="排序" width="70" align="right" />
+        <el-table-column label="操作" width="120" fixed="right">
           <template #default="{ row }">
-            <el-image
-              v-if="row.image"
-              :src="row.image"
-              fit="cover"
-              preview-src-list="[row.image]"
-              :preview-teleported="true"
-              class="row-thumb"
-            />
-            <span v-else class="text-secondary">无</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="级别" width="100">
-          <template #default="{ row }">
-            <el-tag v-if="row.level" size="small" effect="plain">{{ row.level }}</el-tag>
-            <span v-else class="text-secondary">-</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="title" label="荣誉名称" min-width="220" />
-        <el-table-column prop="issuer" label="颁发机构" min-width="160">
-          <template #default="{ row }">{{ row.issuer || '-' }}</template>
-        </el-table-column>
-        <el-table-column prop="honorDate" label="获奖日期" width="120">
-          <template #default="{ row }">{{ row.honorDate ? String(row.honorDate).slice(0, 10) : '-' }}</template>
-        </el-table-column>
-        <el-table-column prop="sort" label="排序" width="70" />
-        <el-table-column label="操作" width="150" fixed="right">
-          <template #default="{ row }">
-            <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
-            <el-button link type="danger" @click="remove(row)">删除</el-button>
+            <div class="row-actions">
+              <el-button link type="primary" size="small" @click="openEdit(row)">编辑</el-button>
+              <el-button link type="danger" size="small" @click="remove(row)">删除</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
-    </el-card>
+    </section>
 
-    <el-dialog v-model="dialogVisible" :title="form.id ? '编辑荣誉证书' : '新增荣誉证书'" width="520px">
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
-        <el-form-item label="荣誉名称" prop="title">
-          <el-input v-model="form.title" maxlength="200" placeholder="如：蓝桥杯大赛 · 省赛三等奖" />
-        </el-form-item>
+    <el-dialog v-model="dialog" :title="editing ? '编辑荣誉' : '新增荣誉'" width="660px">
+      <el-form label-position="top" :model="form">
+        <div class="form-grid">
+          <el-form-item label="归属人">
+            <el-select v-model="form.ownerName" filterable allow-create default-first-option>
+              <el-option v-for="item in owners" :key="item" :label="item" :value="item" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="荣誉名称"><el-input v-model="form.title" /></el-form-item>
+          <el-form-item label="颁发机构"><el-input v-model="form.issuer" /></el-form-item>
+          <el-form-item label="级别"><el-input v-model="form.level" /></el-form-item>
+          <el-form-item label="获得日期">
+            <el-date-picker v-model="form.honorDate" type="date" value-format="YYYY-MM-DD" />
+          </el-form-item>
+          <el-form-item label="排序号"><el-input-number v-model="form.sort" :min="0" /></el-form-item>
+        </div>
         <el-form-item label="证书图片">
-          <el-upload
-            class="cert-uploader"
-            :show-file-list="false"
-            :http-request="handleUpload"
-            accept="image/*"
-          >
-            <el-image v-if="form.image" :src="form.image" fit="cover" class="cert-preview" />
-            <div v-else class="cert-upload-placeholder">
-              <el-icon :size="24"><Plus /></el-icon>
-              <span>上传证书图片</span>
-            </div>
-          </el-upload>
-          <el-button v-if="form.image" link type="danger" size="small" @click="form.image = ''">
-            删除图片
-          </el-button>
-          <div class="field-tip">前台列表只显示名称，访客点击卡片后可查看证书大图</div>
+          <div class="image-row">
+            <img v-if="form.image" :src="assetUrl(form.image)" alt="证书预览" />
+            <el-upload :show-file-list="false" :before-upload="uploadImage" accept="image/*">
+              <el-button size="small">上传图片</el-button>
+            </el-upload>
+          </div>
         </el-form-item>
-        <el-form-item label="级别" prop="level">
-          <el-select
-            v-model="form.level"
-            allow-create
-            filterable
-            default-first-option
-            clearable
-            placeholder="选择或输入级别"
-            style="width: 100%"
-          >
-            <el-option v-for="l in levelOptions" :key="l" :label="l" :value="l" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="颁发机构">
-          <el-input v-model="form.issuer" maxlength="100" placeholder="如：工业和信息化部人才交流中心（选填）" />
-        </el-form-item>
-        <el-form-item label="获奖日期">
-          <el-date-picker
-            v-model="form.honorDate"
-            type="date"
-            value-format="YYYY-MM-DD"
-            placeholder="选择日期（选填）"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="补充说明">
-          <el-input
-            v-model="form.description"
-            type="textarea"
-            :rows="2"
-            maxlength="500"
-            show-word-limit
-            placeholder="获奖背景、负责内容等（选填）"
-          />
-        </el-form-item>
-        <el-form-item label="排序">
-          <el-input-number v-model="form.sort" :min="0" :max="9999" />
-        </el-form-item>
+        <el-form-item label="描述"><el-input v-model="form.description" type="textarea" :rows="3" /></el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="save">确定</el-button>
+        <el-button @click="dialog = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submit">保存</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import {
-  getOwners,
-  getAdminHonors,
-  createHonor,
-  updateHonor,
-  deleteHonor,
-  uploadFile
-} from '@/api'
+import { api } from '@/api'
+import { assetUrl } from '@/utils/asset'
 
+const list = ref([])
+const owners = ref([])
+const owner = ref('')
 const loading = ref(false)
 const saving = ref(false)
-const owners = ref([])
-const currentOwner = ref('')
-const list = ref([])
-const dialogVisible = ref(false)
-const formRef = ref()
+const dialog = ref(false)
+const editing = ref(false)
+const form = ref({})
 
-const emptyForm = () => ({
-  id: null,
-  title: '',
-  image: '',
-  level: '校级',
-  issuer: '',
-  honorDate: '',
-  description: '',
-  sort: 0
-})
-const form = reactive(emptyForm())
+const filteredList = computed(() =>
+  owner.value ? list.value.filter((item) => item.ownerName === owner.value) : list.value
+)
 
-const levelOptions = ['国家级', '省级', '市级', '校级', '高级', '中级', '初级', '荣誉证书']
-
-const rules = {
-  title: [{ required: true, message: '请输入荣誉名称', trigger: 'blur' }]
+function formatDate(value) {
+  return value ? String(value).slice(0, 10) : ''
 }
 
-async function loadOwners(selectName) {
-  const res = await getOwners()
-  owners.value = res.data || []
-  if (selectName) {
-    currentOwner.value = selectName
-  } else if (!currentOwner.value && owners.value.length) {
-    currentOwner.value = owners.value[0]
+function emptyForm() {
+  return {
+    id: null,
+    ownerName: owner.value || owners.value[0] || '',
+    title: '',
+    image: '',
+    issuer: '',
+    level: '',
+    honorDate: '',
+    description: '',
+    sort: 0
   }
-  if (currentOwner.value) await loadList()
 }
 
-async function loadList() {
-  if (!currentOwner.value) {
-    list.value = []
-    return
-  }
-  currentOwner.value = currentOwner.value.trim()
+async function load() {
   loading.value = true
   try {
-    const res = await getAdminHonors(currentOwner.value)
-    list.value = res.data || []
+    const ownerRes = await api.owners.list()
+    owners.value = ownerRes.data || []
+    if (!owner.value && owners.value.length) owner.value = owners.value[0]
+    if (!owner.value) {
+      list.value = []
+      return
+    }
+    const honors = await api.honor.adminList(owner.value)
+    list.value = honors.data || []
   } finally {
     loading.value = false
   }
 }
 
-function openDialog(row) {
-  Object.assign(form, emptyForm(), row ? { ...row } : {})
-  dialogVisible.value = true
+function openCreate() {
+  editing.value = false
+  form.value = emptyForm()
+  dialog.value = true
 }
 
-async function handleUpload(option) {
-  try {
-    const res = await uploadFile(option.file)
-    form.image = res.data.url
-    ElMessage.success('证书图片上传成功')
-  } catch (e) {
-    /* 错误提示已由拦截器处理 */
-  }
+function openEdit(row) {
+  editing.value = true
+  form.value = { ...emptyForm(), ...row }
+  dialog.value = true
 }
 
-async function save() {
-  await formRef.value.validate()
+async function submit() {
   saving.value = true
   try {
-    const payload = { ...form }
-    if (!payload.honorDate) payload.honorDate = null
-    if (!payload.image) payload.image = null
-    if (form.id) {
-      await updateHonor(payload)
-    } else {
-      await createHonor({ ...payload, ownerName: currentOwner.value })
-    }
-    ElMessage.success('保存成功')
-    dialogVisible.value = false
-    await loadOwners(currentOwner.value)
+    if (editing.value) await api.honor.update(form.value)
+    else await api.honor.create(form.value)
+    dialog.value = false
+    ElMessage.success('已保存')
+    await load()
+  } catch (e) {
+    ElMessage.error(e.msg || '保存失败')
   } finally {
     saving.value = false
   }
 }
 
 async function remove(row) {
-  await ElMessageBox.confirm(`确定删除荣誉「${row.title}」吗？`, '提示', { type: 'warning' })
-  await deleteHonor(row.id)
-  ElMessage.success('删除成功')
-  loadList()
+  try {
+    await ElMessageBox.confirm(`确认删除「${row.title}」吗？`, '提示', { type: 'warning' })
+    await api.honor.delete(row.id)
+    ElMessage.success('已删除')
+    await load()
+  } catch (e) {
+    if (e !== 'cancel' && e !== 'close') ElMessage.error(e.msg || '删除失败')
+  }
 }
 
-onMounted(() => loadOwners())
+async function uploadImage(file) {
+  try {
+    const res = await api.upload.image(file)
+    form.value.image = res.data?.url || res.data?.path || ''
+    ElMessage.success('图片已上传')
+  } catch (e) {
+    ElMessage.error(e.msg || '上传失败')
+  }
+  return false
+}
+
+onMounted(load)
 </script>
 
 <style scoped>
-.owner-bar {
-  margin-bottom: 0;
-}
-
-.owner-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.owner-label {
-  font-size: 15px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-}
-
-.owner-select {
-  width: 280px;
-}
-
-.owner-tip {
-  font-size: 12px;
-  color: #94a3b8;
-}
-
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.text-secondary {
-  color: var(--el-text-color-secondary);
-}
-
-.row-thumb {
-  width: 64px;
-  height: 44px;
-  border-radius: 6px;
-  cursor: zoom-in;
-}
-
-.cert-preview {
-  width: 180px;
-  height: 120px;
-  border-radius: 8px;
-  border: 1px solid var(--el-border-color);
-  cursor: pointer;
-}
-
-.cert-upload-placeholder {
-  width: 180px;
-  height: 120px;
-  border: 1px dashed var(--el-border-color);
-  border-radius: 8px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  color: var(--el-text-color-secondary);
-  transition: border-color 0.2s, color 0.2s;
-}
-
-.cert-uploader:hover .cert-upload-placeholder {
-  border-color: var(--el-color-primary);
-  color: var(--el-color-primary);
-}
-
-.field-tip {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-  margin-top: 4px;
-}
+.page { display: flex; flex-direction: column; gap: 16px; }
+.page-heading { display: flex; align-items: flex-end; justify-content: space-between; }
+h2 { font-size: 20px; }
+.page-heading p { margin: 4px 0 0; color: var(--color-text-secondary); font-size: 12px; }
+.panel { padding: 6px 12px 12px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-card); }
+.filter-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; color: var(--color-text-secondary); font-size: 12px; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+.image-row { display: flex; align-items: center; gap: 12px; }
+.image-row img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--color-border); }
 </style>

@@ -1,26 +1,40 @@
-import { ref, onMounted } from 'vue'
-import { getVersions } from '@/api'
+import { ref } from 'vue'
+import { api } from '@/api'
 
-/**
- * 后台各内容管理页复用的“版本作用域”：
- * 加载所有简历版本，默认选中默认版本。
- */
-export function useVersionScope() {
-  const versions = ref([])
-  const currentVersionId = ref(null)
+const currentVersionId = ref(Number(localStorage.getItem('currentVersionId')) || 0)
+const versions = ref([])
+const loading = ref(false)
 
-  async function loadVersions(selectId) {
-    const res = await getVersions()
+async function loadVersions() {
+  loading.value = true
+  try {
+    const res = await api.version.list()
     versions.value = res.data || []
-    if (selectId) {
-      currentVersionId.value = selectId
-    } else if (!currentVersionId.value || !versions.value.some((v) => v.id === currentVersionId.value)) {
-      const def = versions.value.find((v) => v.isDefault === 1) || versions.value[0]
-      currentVersionId.value = def ? def.id : null
+    const exists = versions.value.some((item) => item.id === currentVersionId.value)
+    if (!exists) {
+      const preferred = versions.value.find((item) => item.isDefault === 1) || versions.value[0]
+      if (preferred) setVersion(preferred.id)
     }
+    return versions.value
+  } finally {
+    loading.value = false
   }
+}
 
-  onMounted(() => loadVersions())
+function setVersion(id) {
+  const versionId = Number(id)
+  if (!versionId) return
+  currentVersionId.value = versionId
+  localStorage.setItem('currentVersionId', String(versionId))
+  window.dispatchEvent(new CustomEvent('version-change', { detail: versionId }))
+}
 
-  return { versions, currentVersionId, loadVersions }
+export function useVersionScope() {
+  return {
+    currentVersionId,
+    versions,
+    loading,
+    loadVersions,
+    setVersion
+  }
 }

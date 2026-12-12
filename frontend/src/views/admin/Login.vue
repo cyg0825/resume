@@ -1,83 +1,75 @@
 <template>
   <div class="login-page">
-    <div class="login-card">
-      <div class="brand">
-        <el-icon :size="34" color="#2563eb"><Document /></el-icon>
-        <h1>个人简历 · 管理后台</h1>
-        <p>Personal Resume Admin</p>
+    <div class="login-aside">
+      <div class="aside-inner">
+        <span class="monogram">简</span>
+        <h1>简历管理后台</h1>
+        <p>内容、版本、访问与问答，集中在一处维护。</p>
+        <div class="aside-line"></div>
+        <small>PERSONAL RESUME SYSTEM</small>
       </div>
+    </div>
 
-      <el-form
-        ref="formRef"
-        :model="form"
-        :rules="rules"
-        size="large"
-        @submit.prevent="handleLogin"
-      >
-        <el-form-item prop="username">
-          <el-input
-            v-model="form.username"
-            name="username"
-            autocomplete="username"
-            placeholder="管理员账号"
-            :prefix-icon="User"
-            clearable
-          />
-        </el-form-item>
-        <el-form-item prop="password">
-          <el-input
-            v-model="form.password"
-            name="password"
-            autocomplete="current-password"
-            type="password"
-            placeholder="密码"
-            :prefix-icon="Lock"
-            show-password
-          />
-        </el-form-item>
-        <el-button
-          type="primary"
-          native-type="submit"
-          class="login-btn"
-          :loading="loading"
-        >
-          登 录
+    <div class="login-main">
+      <form class="login-card" @submit.prevent="handleLogin">
+        <div class="card-kicker">Sign in</div>
+        <h2>欢迎回来</h2>
+        <p class="subtitle">请输入管理员账号</p>
+
+        <el-form label-position="top" @submit.prevent>
+          <el-form-item label="用户名">
+            <el-input v-model="form.username" size="large" placeholder="admin" autocomplete="username" />
+          </el-form-item>
+          <el-form-item label="密码">
+            <el-input
+              v-model="form.password"
+              type="password"
+              size="large"
+              placeholder="admin123"
+              autocomplete="current-password"
+              show-password
+            />
+          </el-form-item>
+        </el-form>
+
+        <el-alert
+          v-if="error"
+          :title="error"
+          type="error"
+          :closable="false"
+          show-icon
+          class="login-error"
+        />
+
+        <el-button type="primary" size="large" class="submit" :loading="loading" native-type="submit">
+          登录后台
         </el-button>
-      </el-form>
-
-      <div class="login-footer">
-        <el-button link @click="$router.push('/')">← 返回简历首页</el-button>
-      </div>
+        <div class="hint">默认账号 admin / admin123，登录后请及时修改密码。</div>
+      </form>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
-import { User, Lock } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+import { ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/store/user'
 
-const router = useRouter()
 const route = useRoute()
+const router = useRouter()
 const userStore = useUserStore()
-
-const formRef = ref()
 const loading = ref(false)
-const form = reactive({ username: '', password: '' })
-const rules = {
-  username: [{ required: true, message: '请输入账号', trigger: 'blur' }],
-  password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
-}
+const error = ref('')
+const form = ref({ username: 'admin', password: '' })
 
 async function handleLogin() {
-  await formRef.value.validate()
+  error.value = ''
   loading.value = true
   try {
-    await userStore.login({ ...form })
-    ElMessage.success('登录成功')
-    router.push(route.query.redirect || '/admin/dashboard')
+    await userStore.login(form.value)
+    router.replace(route.query.redirect || '/admin/dashboard')
+  } catch (e) {
+    error.value = e.msg || '登录失败，请检查账号密码'
   } finally {
     loading.value = false
   }
@@ -87,59 +79,133 @@ async function handleLogin() {
 <style scoped>
 .login-page {
   min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 55%, #38bdf8 100%);
-  padding: 20px;
+  display: grid;
+  grid-template-columns: minmax(280px, 38%) 1fr;
+}
+
+.login-aside {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  padding: 48px;
+  background:
+    radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.08), transparent 35%),
+    var(--color-sidebar);
+  color: var(--color-sidebar-text);
+}
+
+.login-aside::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0.18;
+  background-image: repeating-linear-gradient(90deg, transparent 0 39px, rgba(255, 255, 255, 0.18) 40px);
+  pointer-events: none;
+}
+
+.aside-inner {
+  position: relative;
+  z-index: 1;
+  max-width: 360px;
+}
+
+.monogram {
+  display: inline-grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  font-family: var(--font-display);
+  font-size: 28px;
+}
+
+h1 {
+  margin-top: 26px;
+  font-size: 34px;
+  line-height: 1.3;
+}
+
+p {
+  margin: 14px 0 0;
+  opacity: 0.72;
+  line-height: 1.9;
+}
+
+.aside-line {
+  width: 64px;
+  height: 2px;
+  margin: 34px 0 12px;
+  background: var(--color-accent);
+}
+
+small {
+  opacity: 0.5;
+  letter-spacing: 3px;
+  font-size: 10px;
+}
+
+.login-main {
+  display: grid;
+  place-items: center;
+  padding: 40px 24px;
+  background: var(--color-bg);
 }
 
 .login-card {
-  width: 400px;
-  max-width: 100%;
-  background: #fff;
-  border-radius: 18px;
-  padding: 40px 36px 28px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25);
+  width: min(400px, 100%);
+  padding: 36px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  box-shadow: var(--shadow-card);
 }
 
-@media (max-width: 480px) {
-  .login-page {
-    padding: 12px;
-  }
-
-  .login-card {
-    padding: 28px 20px 22px;
-    border-radius: 14px;
-  }
+.card-kicker {
+  color: var(--color-accent);
+  font-size: 11px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
 }
 
-.brand {
-  text-align: center;
-  margin-bottom: 30px;
+h2 {
+  margin-top: 8px;
+  font-size: 28px;
 }
 
-.brand h1 {
-  margin: 12px 0 6px;
-  font-size: 20px;
-  color: #1e293b;
+.subtitle {
+  margin: 6px 0 26px;
+  color: var(--color-text-secondary);
 }
 
-.brand p {
-  margin: 0;
-  font-size: 12px;
-  color: #94a3b8;
-  letter-spacing: 2px;
-}
-
-.login-btn {
+.submit {
   width: 100%;
+  margin-top: 6px;
 }
 
-.login-footer {
+.login-error {
+  margin-bottom: 14px;
+}
+
+.hint {
   margin-top: 18px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  text-align: center;
+}
+
+@media (max-width: 768px) {
+  .login-page {
+    grid-template-columns: 1fr;
+  }
+
+  .login-aside {
+    min-height: 240px;
+    padding: 28px;
+  }
+
+  h1 {
+    font-size: 26px;
+  }
 }
 </style>

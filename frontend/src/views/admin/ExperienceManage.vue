@@ -1,164 +1,150 @@
 <template>
-  <div>
-    <VersionBar v-model="currentVersionId" :versions="versions" />
+  <div class="page">
+    <div class="page-heading">
+      <div><h2>工作 / 项目经历</h2><p>按时间线维护职业经历与项目案例</p></div>
+      <el-button type="primary" @click="openCreate">新增记录</el-button>
+    </div>
 
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-header">
-          <el-radio-group v-model="activeType" @change="loadList">
-            <el-radio-button :value="1">工作经历</el-radio-button>
-            <el-radio-button :value="2">项目经历</el-radio-button>
-          </el-radio-group>
-          <el-button type="primary" :disabled="!currentVersionId" @click="openDialog()">
-            <el-icon><Plus /></el-icon>&nbsp;新增
-          </el-button>
-        </div>
-      </template>
-
-      <el-table :data="list" v-loading="loading" stripe>
-        <el-table-column prop="company" :label="activeType === 1 ? '公司' : '项目'" min-width="150" />
-        <el-table-column prop="position" label="职位/角色" min-width="130" />
-        <el-table-column label="时间" width="200">
-          <template #default="{ row }">
-            {{ row.startDate || '?' }} ~ {{ row.endDate || '至今' }}
-          </template>
+    <section class="panel">
+      <el-tabs v-model="activeType" @tab-change="load">
+        <el-tab-pane label="工作经历" :name="1" />
+        <el-tab-pane label="项目经历" :name="2" />
+      </el-tabs>
+      <el-table :data="list" size="small" v-loading="loading" empty-text="暂无记录">
+        <el-table-column :label="activeType === 1 ? '公司' : '项目名称'" prop="company" min-width="140" />
+        <el-table-column label="职位 / 角色" prop="position" min-width="130" />
+        <el-table-column label="时间" width="190">
+          <template #default="{ row }">{{ range(row.startDate, row.endDate) }}</template>
         </el-table-column>
-        <el-table-column prop="techStack" label="技术栈" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="sort" label="排序" width="70" />
-        <el-table-column label="操作" width="150" fixed="right">
+        <el-table-column prop="techStack" label="技术栈" min-width="160" show-overflow-tooltip />
+        <el-table-column prop="sort" label="排序" width="70" align="right" />
+        <el-table-column label="操作" width="120" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
-            <el-button link type="danger" @click="remove(row)">删除</el-button>
+            <div class="row-actions">
+              <el-button link type="primary" size="small" @click="openEdit(row)">编辑</el-button>
+              <el-button link type="danger" size="small" @click="remove(row)">删除</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
-    </el-card>
+    </section>
 
-    <el-dialog
-      v-model="dialogVisible"
-      :title="(form.id ? '编辑' : '新增') + (activeType === 1 ? '工作经历' : '项目经历')"
-      width="640px"
-    >
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
-        <el-form-item :label="activeType === 1 ? '公司名称' : '项目名称'" prop="company">
-          <el-input v-model="form.company" maxlength="100" />
-        </el-form-item>
-        <el-form-item label="职位/角色" prop="position">
-          <el-input v-model="form.position" maxlength="100" />
-        </el-form-item>
-        <el-form-item label="开始时间">
-          <el-date-picker v-model="form.startDate" type="date" value-format="YYYY-MM-DD"
-                          placeholder="开始日期" style="width: 100%" />
-        </el-form-item>
-        <el-form-item label="结束时间">
-          <el-date-picker v-model="form.endDate" type="date" value-format="YYYY-MM-DD"
-                          placeholder="留空表示至今" style="width: 100%" />
-        </el-form-item>
-        <el-form-item label="技术栈">
-          <el-input v-model="form.techStack" placeholder="多个技术用逗号分隔，如：Java, Vue, MySQL"
-                    maxlength="500" />
-        </el-form-item>
-        <el-form-item label="排序">
-          <el-input-number v-model="form.sort" :min="0" :max="9999" />
-        </el-form-item>
-        <el-form-item label="职责/描述">
-          <el-input v-model="form.description" type="textarea" :rows="5"
-                    placeholder="工作内容、业绩或项目描述" />
+    <el-dialog v-model="dialog" :title="editing ? '编辑经历' : '新增经历'" width="680px">
+      <el-form label-position="top" :model="form">
+        <div class="form-grid">
+          <el-form-item :label="activeType === 1 ? '公司' : '项目名称'"><el-input v-model="form.company" /></el-form-item>
+          <el-form-item label="职位 / 角色"><el-input v-model="form.position" /></el-form-item>
+          <el-form-item label="开始日期"><el-date-picker v-model="form.startDate" type="date" value-format="YYYY-MM-DD" /></el-form-item>
+          <el-form-item label="结束日期"><el-date-picker v-model="form.endDate" type="date" value-format="YYYY-MM-DD" /></el-form-item>
+          <el-form-item label="技术栈" class="span-2"><el-input v-model="form.techStack" /></el-form-item>
+          <el-form-item label="排序号"><el-input-number v-model="form.sort" :min="0" /></el-form-item>
+        </div>
+        <el-form-item label="描述">
+          <el-input v-model="form.description" type="textarea" :rows="7" placeholder="一行一条，前台会自动按行展示" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="save">确定</el-button>
+        <el-button @click="dialog = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submit">保存</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import {
-  getExperiences,
-  createExperience,
-  updateExperience,
-  deleteExperience
-} from '@/api'
+import { api } from '@/api'
 import { useVersionScope } from '@/composables/useVersionScope'
-import VersionBar from '@/components/admin/VersionBar.vue'
 
-const { versions, currentVersionId } = useVersionScope()
+const { currentVersionId } = useVersionScope()
 const activeType = ref(1)
+const list = ref([])
 const loading = ref(false)
 const saving = ref(false)
-const list = ref([])
-const dialogVisible = ref(false)
-const formRef = ref()
+const dialog = ref(false)
+const editing = ref(false)
+const form = ref({})
 
-const emptyForm = () => ({
-  id: null,
-  type: 1,
-  company: '',
-  position: '',
-  startDate: '',
-  endDate: '',
-  description: '',
-  techStack: '',
-  sort: 0
-})
-const form = reactive(emptyForm())
-
-const rules = {
-  company: [{ required: true, message: '请输入名称', trigger: 'blur' }]
+function emptyForm() {
+  return {
+    id: null,
+    versionId: currentVersionId.value,
+    type: activeType.value,
+    company: '',
+    position: '',
+    startDate: '',
+    endDate: '',
+    description: '',
+    techStack: '',
+    sort: 0
+  }
 }
 
-async function loadList() {
+function range(start, end) {
+  return `${String(start || '').slice(0, 10) || '—'} — ${String(end || '').slice(0, 10) || '至今'}`
+}
+
+async function load() {
   if (!currentVersionId.value) return
   loading.value = true
   try {
-    const res = await getExperiences(currentVersionId.value, activeType.value)
+    const res = await api.experience.list(currentVersionId.value, activeType.value)
     list.value = res.data || []
   } finally {
     loading.value = false
   }
 }
 
-function openDialog(row) {
-  Object.assign(form, emptyForm(), row ? { ...row } : { type: activeType.value })
-  dialogVisible.value = true
+function openCreate() {
+  editing.value = false
+  form.value = emptyForm()
+  dialog.value = true
 }
 
-async function save() {
-  await formRef.value.validate()
+function openEdit(row) {
+  editing.value = true
+  form.value = { ...emptyForm(), ...row }
+  dialog.value = true
+}
+
+async function submit() {
   saving.value = true
   try {
-    const payload = { ...form, versionId: currentVersionId.value, type: activeType.value }
-    if (form.id) {
-      await updateExperience(payload)
-    } else {
-      await createExperience(payload)
-    }
-    ElMessage.success('保存成功')
-    dialogVisible.value = false
-    loadList()
+    const payload = { ...form.value, versionId: currentVersionId.value, type: activeType.value }
+    if (editing.value) await api.experience.update(payload)
+    else await api.experience.create(payload)
+    dialog.value = false
+    ElMessage.success('已保存')
+    await load()
+  } catch (e) {
+    ElMessage.error(e.msg || '保存失败')
   } finally {
     saving.value = false
   }
 }
 
 async function remove(row) {
-  await ElMessageBox.confirm(`确定删除「${row.company}」吗？`, '提示', { type: 'warning' })
-  await deleteExperience(row.id)
-  ElMessage.success('删除成功')
-  loadList()
+  try {
+    await ElMessageBox.confirm('确认删除这条记录吗？', '提示', { type: 'warning' })
+    await api.experience.delete(row.id)
+    ElMessage.success('已删除')
+    await load()
+  } catch (e) {
+    if (e !== 'cancel' && e !== 'close') ElMessage.error(e.msg || '删除失败')
+  }
 }
 
-watch(currentVersionId, () => loadList(), { immediate: false })
+onMounted(load)
+watch(currentVersionId, load)
 </script>
 
 <style scoped>
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
+.page { display: flex; flex-direction: column; gap: 16px; }
+.page-heading { display: flex; align-items: flex-end; justify-content: space-between; }
+h2 { font-size: 20px; }
+.page-heading p { margin: 4px 0 0; color: var(--color-text-secondary); font-size: 12px; }
+.panel { padding: 6px 12px 12px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-card); }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+.span-2 { grid-column: 1 / -1; }
 </style>

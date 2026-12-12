@@ -1,33 +1,30 @@
-/**
- * 专属链接访客凭证：
- * - 访客通过 /r/:token 进入，后端校验链接后签发访客 JWT，存在 localStorage
- * - 令牌有效期由后端 app.jwt.share-expire 决定（默认 60 天），期内打开简历无需再次点链接
- * - 链接自身的 expire_time 每次请求都会被后端回查，比令牌更早到期时以链接为准
- * - 过期/吊销后由后端返回 401，前端清除凭证并回到拦截页
- */
+const SHARE_TOKEN_KEY = 'share_token'
+const SHARE_INFO_KEY = 'share_access'
 
-const TOKEN_KEY = 'resume-share-token'
-const VERSION_KEY = 'resume-share-version'
-
-export function getShareToken() {
-  return localStorage.getItem(TOKEN_KEY) || ''
+export function setShareAccess(data = {}) {
+  const token = data.token || data.shareToken || data.visitorToken
+  if (!token) return
+  localStorage.setItem(SHARE_TOKEN_KEY, token)
+  localStorage.setItem(SHARE_INFO_KEY, JSON.stringify(data))
 }
 
-export function saveShareAccess({ visitorToken, versionId }) {
-  localStorage.setItem(TOKEN_KEY, visitorToken)
-  if (versionId) {
-    localStorage.setItem(VERSION_KEY, String(versionId))
-  } else {
-    localStorage.removeItem(VERSION_KEY)
+export function getShareToken() {
+  return localStorage.getItem(SHARE_TOKEN_KEY) || ''
+}
+
+export function getShareInfo() {
+  try {
+    return JSON.parse(localStorage.getItem(SHARE_INFO_KEY) || '{}')
+  } catch {
+    return {}
   }
 }
 
-export function getShareVersionId() {
-  const v = localStorage.getItem(VERSION_KEY)
-  return v ? Number(v) : null
+export function clearShareAccess() {
+  localStorage.removeItem(SHARE_TOKEN_KEY)
+  localStorage.removeItem(SHARE_INFO_KEY)
 }
 
-export function clearShareAccess() {
-  localStorage.removeItem(TOKEN_KEY)
-  localStorage.removeItem(VERSION_KEY)
+export function hasAccess() {
+  return Boolean(localStorage.getItem('token') || getShareToken())
 }

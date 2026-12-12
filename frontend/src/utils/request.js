@@ -2,9 +2,11 @@ import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { getShareToken, clearShareAccess } from '@/utils/share'
 
-// 统一 axios 实例，baseURL 与后端约定一致为 /api
+const isElectron = window.location.protocol === 'file:'
+const API_BASE = isElectron ? 'http://localhost:8081/api' : '/api'
+
 const request = axios.create({
-  baseURL: '/api',
+  baseURL: API_BASE,
   timeout: 30000
 })
 

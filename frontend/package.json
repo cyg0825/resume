@@ -2,12 +2,16 @@
   "name": "resume-frontend",
   "version": "1.0.0",
   "private": true,
+  "main": "electron/main.cjs",
   "description": "Personal Resume Website Frontend (Vue 3 + Vite + Element Plus)",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "electron:dev": "concurrently -k \"npm run dev\" \"wait-on http://localhost:5173 && npx electron .\"",
+    "electron:build": "npm run build && electron-builder",
+    "start": "electron ."
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",
@@ -22,6 +26,46 @@
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.0.5",
-    "vite": "^5.3.3"
+    "concurrently": "10.0.6",
+    "electron": "45.0.0",
+    "electron-builder": "26.18.0",
+    "vite": "^5.3.3",
+    "wait-on": "9.5.1"
+  },
+  "build": {
+    "appId": "com.resume.app",
+    "productName": "个人简历",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../backend/target/resume-backend.jar",
+        "to": "backend/resume-backend.jar"
+      }
+    ],
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.productivity"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    }
   }
 }

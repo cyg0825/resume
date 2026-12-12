@@ -1,47 +1,41 @@
 <template>
   <div class="share-entry">
-    <div class="entry-card">
-      <el-icon v-if="loading" class="entry-icon" :size="42"><Loading /></el-icon>
-      <el-icon v-else class="entry-icon error-icon" :size="42"><CircleCloseFilled /></el-icon>
-      <h1>{{ loading ? '正在打开简历…' : '无法打开简历' }}</h1>
-      <p class="entry-msg">{{ loading ? '正在验证专属链接，请稍候' : errorMsg }}</p>
+    <div class="share-card">
+      <span class="seal">邀</span>
+      <h1>正在验证专属链接</h1>
+      <p v-if="!error">{{ message }}</p>
+      <p v-else class="error-text">{{ error }}</p>
+      <div v-if="error" class="actions">
+        <el-button type="primary" @click="router.push('/blocked')">查看说明</el-button>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Loading, CircleCloseFilled } from '@element-plus/icons-vue'
-import { accessShareLink } from '@/api'
-import { saveShareAccess } from '@/utils/share'
+import { api } from '@/api'
+import { setShareAccess } from '@/utils/share'
 
 const route = useRoute()
 const router = useRouter()
-
-const loading = ref(true)
-const errorMsg = ref('')
-
-// 失效原因取自后端返回的业务码（ShareLinkService.CODE_LINK_*），
-// 不匹配中文提示文案，后端改文案不会影响这里
-function reasonFromCode(code) {
-  if (code === 4031) return 'expired'
-  if (code === 4032) return 'views'
-  if (code === 429) return 'limit'
-  return 'invalid'
-}
+const message = ref('请稍候，验证通过后会自动打开简历。')
+const error = ref('')
 
 onMounted(async () => {
+  const token = route.params.token
+  if (!token) {
+    error.value = '链接缺少访问凭证。'
+    return
+  }
   try {
-    const res = await accessShareLink(route.params.token)
-    saveShareAccess(res.data || {})
+    const res = await api.share.access(token)
+    setShareAccess(res.data)
+    message.value = '验证成功，正在打开简历…'
     router.replace('/')
   } catch (e) {
-    loading.value = false
-    errorMsg.value = e.msg || '链接无效或已过期'
-    setTimeout(() => {
-      router.replace({ path: '/blocked', query: { reason: reasonFromCode(e.code) } })
-    }, 900)
+    error.value = e.msg || '链接无效、已过期或访问次数已用完。'
   }
 })
 </script>
@@ -49,47 +43,50 @@ onMounted(async () => {
 <style scoped>
 .share-entry {
   min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(160deg, #f5f7fb  0%, #eef2ff 100%);
+  display: grid;
+  place-items: center;
   padding: 24px;
+  background: var(--color-bg);
 }
 
-.entry-card {
-  background: #fff;
-  border-radius: 18px;
-  padding: 44px 48px;
+.share-card {
+  position: relative;
+  width: min(460px, 100%);
+  padding: 46px 40px;
   text-align: center;
-  box-shadow: 0 16px 48px rgba(37, 99, 235, 0.12);
-  max-width: 420px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  box-shadow: var(--shadow-card);
 }
 
-.entry-icon {
-  color: #2563eb;
-  animation: spin 1s linear infinite;
+.seal {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 18px;
+  border: 1px solid var(--color-accent);
+  color: var(--color-accent);
+  font-family: var(--font-display);
+  font-size: 22px;
+  transform: rotate(-6deg);
 }
 
-.error-icon {
-  color: #ef4444;
-  animation: none;
+h1 {
+  font-size: 24px;
 }
 
-.entry-card h1 {
-  margin: 18px 0 10px;
-  font-size: 20px;
-  color: #1e293b;
+p {
+  margin: 12px 0 0;
+  color: var(--color-text-secondary);
 }
 
-.entry-msg {
-  margin: 0;
-  font-size: 14px;
-  color: #64748b;
+.error-text {
+  color: var(--color-danger);
 }
 
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
+.actions {
+  margin-top: 24px;
 }
 </style>

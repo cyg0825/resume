@@ -1,264 +1,277 @@
-// 使用 html2canvas-pro：官方 html2canvas 1.x 不支持 color-mix()/oklch() 等现代
-// CSS 颜色函数（Element Plus 及本项目主题大量使用），会直接抛错导致导出失败
 import html2canvas from 'html2canvas-pro'
 import { jsPDF } from 'jspdf'
 
-/**
- * 将简历主体导出为 A4 多页 PDF（左右双栏排版）
- *
- * 布局：页面保持网页的左右双栏结构——
- *   左栏：头像信息 / 技能 / 教育 / 联系；右栏：个人评价 / 工作 / 项目 / 荣誉 / 作品
- *
- * 分页策略（避免卡片被页边界拦腰截断）：
- * 1. 整个简历在导出态（双栏）下截成一张长图；
- * 2. 左右两栏各自收集“不可分割单元”：普通板块整体一块，
- *    超高板块拆为「板块标题 + 内部卡片行」（网格同行卡片合并为一行）；
- * 3. 两栏各自独立按页装箱，放不下整块就整体移到下一页；
- * 4. 总页数取两栏最大值，逐页把左右两栏对应页的切片画到同一页。
- *
- * @param {HTMLElement} element 要导出的简历容器（#resume-content）
- * @param {string} fileName 下载文件名（无需 .pdf）
- */
-export async function exportResumePdf(element, fileName = '个人简历') {
+const A4_WIDTH_MM = 210
+const A4_HEIGHT_MM = 297
+const PAGE_MARGIN_MM = 7
+const COLUMN_GAP_PX = 22
+const COLUMN_PADDING_PX = 24
+const ROW_PADDING_PX = 20
+const BREAK_SELECTOR = [
+  '.section-block',
+  '.hero-card',
+  '.about-block',
+  '.skill-group',
+  '.edu-card',
+  '.honor-row',
+  '.portfolio-card',
+  '.timeline-item',
+  '.contact-card'
+].join(',')
+
+function nextFrame() {
+  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+}
+
+function relativeY(node, rootRect, scale, edge = 'bottom') {
+  const rect = node.getBoundingClientRect()
+  return (rect[edge] - rootRect.top) * scale
+}
+
+function clusterPositions(items, tolerance) {
+  const sorted = [...items].sort((a, b) => a.y - b.y)
+  const groups = []
+
+  sorted.forEach((item) => {
+    const last = groups[groups.length - 1]
+    if (last && item.y - last.last <= tolerance) {
+      last.items.push(item)
+      last.last = item.y
+    } else {
+      groups.push({ items: [item], last: item.y })
+    }
+  })
+
+  return groups.map((group) => ({
+    y: group.items.reduce((sum, item) => sum + item.y, 0) / group.items.length,
+    count: group.items.length,
+    weight: Math.max(...group.items.map((item) => item.weight || 0))
+  }))
+}
+
+function breakWeight(node) {
+  if (node.classList.contains('section-block') || node.classList.contains('hero-card')) return 4
+  if (node.classList.contains('about-block') || node.classList.contains('edu-card')) return 3
+  if (node.classList.contains('honor-row') || node.classList.contains('portfolio-card')) return 2
+  return 1
+}
+
+function collectBreakCandidates(container, canvas) {
+  const rect = container.getBoundingClientRect()
+  if (!rect.width) return []
+
+  const scale = canvas.width / rect.width
+  const items = Array.from(container.querySelectorAll(BREAK_SELECTOR))
+    .filter((node) => node.getClientRects().length && getComputedStyle(node).display !== 'none')
+    .map((node) => ({
+      y: relativeY(node, rect, scale),
+      weight: breakWeight(node)
+    }))
+    .filter((item) => item.y > 8 && item.y < canvas.height - 8)
+
+  items.push({ y: canvas.height - 1, weight: 0 })
+  return clusterPositions(items, canvas.height * 0.012)
+}
+
+function collectHeadingTops(container, canvas) {
+  const rect = container.getBoundingClientRect()
+  if (!rect.width) return []
+
+  const scale = canvas.width / rect.width
+  return Array.from(container.querySelectorAll('h2, h3'))
+    .filter((node) => node.getClientRects().length && getComputedStyle(node).display !== 'none')
+    .map((node) => relativeY(node, rect, scale, 'top'))
+    .filter((value) => value > 0 && value < canvas.height - 8)
+}
+
+function chooseBreak(candidates, headings, start, ideal, minGap) {
+  const usable = candidates.filter((item) => item.y >= start + minGap && item.y <= ideal)
+  if (!usable.length) return ideal
+
+  usable.sort((a, b) =>
+    b.weight - a.weight || b.count - a.count || b.y - a.y
+  )
+  let chosen = usable[0].y
+
+  const orphan = headings.find((value) =>
+    value > start + minGap && value <= chosen + 8 && chosen - value < 110
+  )
+
+  if (orphan !== undefined) {
+    const earlier = candidates
+      .filter((item) => item.y >= start + minGap && item.y <= orphan - 2)
+      .sort((a, b) => b.weight - a.weight || b.y - a.y)[0]
+    chosen = earlier ? earlier.y : orphan
+  }
+
+  return chosen
+}
+
+function splitColumn(container, canvas, maxSlicePx) {
+  const candidates = collectBreakCandidates(container, canvas)
+  const headings = collectHeadingTops(container, canvas)
+  const breaks = [0]
+  let y = 0
+
+  while (y < canvas.height - 2) {
+    let end = Math.min(y + maxSlicePx, canvas.height)
+
+    if (end < canvas.height) {
+      const preferred = chooseBreak(candidates, headings, y, end, maxSlicePx * 0.45)
+      if (preferred > y + 8) end = preferred
+    }
+
+    if (canvas.height - end < 12) end = canvas.height
+    if (end <= y) break
+
+    breaks.push(end)
+    y = end
+  }
+
+  if (breaks[breaks.length - 1] < canvas.height) breaks.push(canvas.height)
+  return breaks
+}
+
+function sliceCanvas(source, start, end) {
+  const height = Math.max(0, Math.min(end, source.height) - start)
+  const slice = document.createElement('canvas')
+  slice.width = source.width
+  slice.height = height
+  if (height > 0) {
+    slice.getContext('2d').drawImage(
+      source,
+      0,
+      start,
+      source.width,
+      height,
+      0,
+      0,
+      source.width,
+      height
+    )
+  }
+  return slice
+}
+
+async function capture(element, backgroundColor) {
+  return html2canvas(element, {
+    useCORS: true,
+    backgroundColor,
+    scale: 2,
+    windowWidth: window.innerWidth,
+    scrollX: 0,
+    scrollY: -window.scrollY
+  })
+}
+
+function addSlice(pdf, data, backgroundColor, contentWidthMm, contentHeightMm) {
+  const { left, right, gap, padding, rowPadding, background } = data
+  const pageWidthPx = left.width + gap + right.width + padding * 2
+  const contentHeightPx = Math.max(left.height, right.height)
+  const pageHeightPx = contentHeightPx + rowPadding * 2
+  if (!pageWidthPx || !contentHeightPx) return
+
+  const page = document.createElement('canvas')
+  page.width = pageWidthPx
+  page.height = pageHeightPx
+  const ctx = page.getContext('2d')
+  ctx.fillStyle = background || backgroundColor || '#ffffff'
+  ctx.fillRect(0, 0, page.width, page.height)
+  if (left.height) ctx.drawImage(left, padding, rowPadding)
+  if (right.height) ctx.drawImage(right, padding + left.width + gap, rowPadding)
+
+  const imageHeightMm = page.height * contentWidthMm / page.width
+  pdf.addImage(
+    page.toDataURL('image/jpeg', 0.92),
+    'JPEG',
+    PAGE_MARGIN_MM,
+    PAGE_MARGIN_MM,
+    contentWidthMm,
+    Math.min(imageHeightMm, contentHeightMm)
+  )
+}
+
+export async function exportElementToPdf(element, fileName = 'resume') {
   if (!element) return
 
-  // 等待字体/图片渲染，并回到页顶，保证布局测量准确
+  document.documentElement.classList.add('pdf-exporting')
   await document.fonts?.ready
-  window.scrollTo(0, 0)
-  await new Promise((resolve) => setTimeout(resolve, 60))
+  await nextFrame()
 
-  // 导出期间：强制显示滚动入场元素、双栏排版、隐藏页脚（按钮/版权不导出）
-  const root = document.documentElement
-  root.classList.add('pdf-exporting')
-
-  let canvas
-  let columns
-  let rootWidthPx
   try {
-    // 等待两帧 + 短延时，确保布局重排完成
-    await new Promise((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 80)))
-    )
+    const backgroundColor = getComputedStyle(element).backgroundColor || '#ffffff'
+    const contentWidthMm = A4_WIDTH_MM - PAGE_MARGIN_MM * 2
+    const contentHeightMm = A4_HEIGHT_MM - PAGE_MARGIN_MM * 2
+    const side = element.querySelector('.side-column')
+    const content = element.querySelector('.content-column')
+    const pdf = new jsPDF('p', 'mm', 'a4')
 
-    const bgColor = getComputedStyle(document.body).backgroundColor || '#f5f7fb'
+    if (side && content) {
+      const [leftCanvas, rightCanvas] = await Promise.all([
+        capture(side, backgroundColor),
+        capture(content, backgroundColor)
+      ])
+      if (!leftCanvas.width || !rightCanvas.width) return
 
-    canvas = await html2canvas(element, {
-      useCORS: true,
-      allowTaint: false,
-      backgroundColor: bgColor,
-      scale: 2,
-      scrollY: 0,
-      // 克隆文档的视口宽：html2canvas 用它给克隆 iframe 定宽，页面断点按它求值。
-      // 导出宽（.resume-main 固定 750px）低于双栏断点，不能再用 element.scrollWidth，
-      // 否则截图态会退回单栏、而坐标是在双栏下测量的，切片会错位
-      windowWidth: Math.max(element.scrollWidth, 1200)
-    })
+      const pageWidthPx = leftCanvas.width + COLUMN_GAP_PX + rightCanvas.width + COLUMN_PADDING_PX * 2
+      const pxPerMm = pageWidthPx / contentWidthMm
+      const maxSlicePx = contentHeightMm * pxPerMm - ROW_PADDING_PX * 2
+      const leftBreaks = splitColumn(side, leftCanvas, maxSlicePx)
+      const rightBreaks = splitColumn(content, rightCanvas, maxSlicePx)
+      const pageCount = Math.max(leftBreaks.length - 1, rightBreaks.length - 1)
 
-    const rootRect = element.getBoundingClientRect()
-    rootWidthPx = rootRect.width
-    const leftEl = element.querySelector('.side-column')
-    const rightEl = element.querySelector('.content-column')
-    // A4 内容区对应的 CSS px 高度（截图满宽映射 A4 内容宽）
-    const pageHeightPx =
-      ((297 - 2 * PAGE_MARGIN_MM) * rootWidthPx) / (210 - 2 * PAGE_MARGIN_MM)
+      for (let index = 0; index < pageCount; index += 1) {
+        const left = sliceCanvas(
+          leftCanvas,
+          leftBreaks[index] ?? leftCanvas.height,
+          leftBreaks[index + 1] ?? leftCanvas.height
+        )
+        const right = sliceCanvas(
+          rightCanvas,
+          rightBreaks[index] ?? rightCanvas.height,
+          rightBreaks[index + 1] ?? rightCanvas.height
+        )
 
-    columns = [
-      {
-        el: leftEl,
-        xPx: leftEl.getBoundingClientRect().left - rootRect.left,
-        // 左栏切片宽度延伸到整个栏间距，避免中缝露出 PDF 白底
-        wPx: rightEl.getBoundingClientRect().left - rootRect.left,
-        slices: collectColumnSlices(leftEl, pageHeightPx)
-      },
-      {
-        el: rightEl,
-        xPx: rightEl.getBoundingClientRect().left - rootRect.left,
-        wPx: rightEl.getBoundingClientRect().width,
-        slices: collectColumnSlices(rightEl, pageHeightPx)
-      }
-    ]
-  } finally {
-    root.classList.remove('pdf-exporting')
-  }
-
-  const pdf = new jsPDF('p', 'mm', 'a4')
-  const pageWidth = pdf.internal.pageSize.getWidth()
-  const pageHeight = pdf.internal.pageSize.getHeight()
-
-  // 注意：rootWidth 必须使用导出态（固定 750px 宽）下测量的值，
-  // 此时 pdf-exporting 类已移除、页面恢复网页态，不能再读 element 实时宽度
-  const scale = canvas.width / rootWidthPx
-  const mmPerPx = (pageWidth - 2 * PAGE_MARGIN_MM) / rootWidthPx
-
-  /** 从长图裁出栏内 [top, bottom) 区域（CSS px，坐标相对栏顶）并编码 JPEG */
-  const drawSlice = (col, top, bottom) => {
-    const sx = Math.round(col.xPx * scale)
-    const sy = Math.round(top * scale)
-    const sw = Math.max(1, Math.round(col.wPx * scale))
-    const sh = Math.max(1, Math.round((bottom - top) * scale))
-    const sliceCanvas = document.createElement('canvas')
-    sliceCanvas.width = sw
-    sliceCanvas.height = sh
-    sliceCanvas.getContext('2d').drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh)
-    return sliceCanvas.toDataURL('image/jpeg', 0.92)
-  }
-
-  // 每栏各自按页装箱
-  const pageHeightMm = pageHeight - 2 * PAGE_MARGIN_MM
-  const paginated = columns.map((col) =>
-    paginateColumn(col.slices, pageHeightMm / mmPerPx)
-  )
-  const totalPages = Math.max(paginated[0].length, paginated[1].length)
-
-  for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
-    if (pageIdx > 0) pdf.addPage()
-
-    columns.forEach((col, colIdx) => {
-      const items = paginated[colIdx][pageIdx]
-      if (!items) return
-      const xMm = PAGE_MARGIN_MM + col.xPx * mmPerPx
-      const wMm = col.wPx * mmPerPx
-      for (const item of items) {
-        const topPx = item.chunkTop ?? item.slice.top
-        const heightPx = item.chunkH ?? item.slice.bottom - item.slice.top
-        pdf.addImage(
-          drawSlice(col, topPx, topPx + heightPx),
-          'JPEG',
-          xMm,
-          PAGE_MARGIN_MM + item.y * mmPerPx,
-          wMm,
-          heightPx * mmPerPx
+        if (index > 0) pdf.addPage()
+        addSlice(
+          pdf,
+          {
+            left,
+            right,
+            gap: COLUMN_GAP_PX,
+            padding: COLUMN_PADDING_PX,
+            rowPadding: ROW_PADDING_PX,
+            background: backgroundColor
+          },
+          backgroundColor,
+          contentWidthMm,
+          contentHeightMm
         )
       }
-    })
-  }
+    } else {
+      const canvas = await capture(element, backgroundColor)
+      if (!canvas.width || !canvas.height) return
 
-  pdf.save(`${fileName}.pdf`)
-}
+      const pxPerMm = canvas.width / contentWidthMm
+      const maxSlicePx = contentHeightMm * pxPerMm
+      const breaks = splitColumn(element, canvas, maxSlicePx)
 
-const PAGE_MARGIN_MM = 7
-
-/**
- * 收集单个栏内的不可分割切片（坐标相对栏顶，单位 CSS px）
- * @param {HTMLElement} columnEl 栏容器
- * @param {number} maxBlockHeight 单元最大高度（一页内容区对应 CSS px）
- */
-function collectColumnSlices(columnEl, maxBlockHeight) {
-  const columnTop = columnEl.getBoundingClientRect().top
-  const contentHeight = columnEl.getBoundingClientRect().height
-  const rectOf = (el) => {
-    const r = el.getBoundingClientRect()
-    return { top: r.top - columnTop, bottom: r.bottom - columnTop }
-  }
-
-  const blocks = Array.from(columnEl.querySelectorAll('.hero, .section-block'))
-    .map((el) => ({ el, ...rectOf(el) }))
-    .filter((b) => b.bottom > 0 && b.top < contentHeight)
-    .sort((a, b) => a.top - b.top)
-
-  const CARD_SELECTOR =
-    '.el-timeline-item, .single-item, .edu-card, .skill-group, .honor-card, .portfolio-card, .contact-grid'
-
-  const slices = []
-  for (const block of blocks) {
-    const cards = Array.from(block.el.querySelectorAll(CARD_SELECTOR))
-      .map((el) => rectOf(el))
-      .sort((a, b) => a.top - b.top)
-
-    // Hero 或内部没有可拆卡片的板块（如个人评价）：整体一块
-    if (cards.length === 0 || block.bottom - block.top > maxBlockHeight * 2) {
-      slices.push({ top: block.top, bottom: block.bottom })
-      continue
+      breaks.slice(0, -1).forEach((start, index) => {
+        const slice = sliceCanvas(canvas, start, breaks[index + 1])
+        if (index > 0) pdf.addPage()
+        pdf.addImage(
+          slice.toDataURL('image/jpeg', 0.92),
+          'JPEG',
+          PAGE_MARGIN_MM,
+          PAGE_MARGIN_MM,
+          contentWidthMm,
+          slice.height / pxPerMm
+        )
+      })
     }
 
-    // 常规板块：拆为「板块标题 + 内部卡片行」，让标题与卡片均可流式分页，
-    // 减少整板换页造成的页底大片留白（网格同行卡片合并为一行）
-    const title = block.el.querySelector('.section-title')
-    if (title) {
-      const t = rectOf(title)
-      slices.push({ top: block.top, bottom: t.bottom, isTitle: true })
-    }
-
-    // 按 top 聚类成行（容差 2px），合并网格中并列的卡片
-    for (const card of cards) {
-      const row = slices[slices.length - 1]
-      if (row && !row.isTitle && Math.abs(card.top - row._rowTop) < 2) {
-        row.bottom = Math.max(row.bottom, card.bottom)
-      } else {
-        slices.push({ top: card.top, bottom: card.bottom, _rowTop: card.top })
-      }
-    }
+    pdf.save(`${fileName || 'resume'}.pdf`)
+  } finally {
+    document.documentElement.classList.remove('pdf-exporting')
   }
-
-  // 把切片之间的留白并入前一个切片，保证拼接无缝、不遗漏
-  slices.sort((a, b) => a.top - b.top)
-  for (let i = 0; i < slices.length; i++) {
-    if (i === 0) slices[i].top = Math.min(slices[i].top, 0)
-    const next = slices[i + 1]
-    if (next && slices[i].bottom < next.top) slices[i].bottom = next.top
-    if (!next) slices[i].bottom = contentHeight
-    delete slices[i]._rowTop
-  }
-  return slices.filter((s) => s.bottom - s.top > 1)
-}
-
-/**
- * 一栏的切片按页装箱（坐标单位 CSS px）
- * 切片整体放不下当前页时整体换页；单切片自身高于整页时才在内部硬切
- * @returns {Array<Array<{slice,y,chunkTop?,chunkH?}>>} 每页要绘制的条目
- */
-function paginateColumn(slices, pageHeightPx) {
-  // 安全余量：CSS px→mm→JPEG 像素对齐存在 1~数 px 误差，
-  // 临界高度装入页底会导致末行卡片被裁切
-  const usableHeight = pageHeightPx - 8
-  const pages = [[]]
-  let cursor = 0
-
-  for (let i = 0; i < slices.length; i++) {
-    const slice = slices[i]
-    const height = slice.bottom - slice.top
-
-    if (height <= usableHeight) {
-      // 板块标题不孤悬页底：放不下“标题 + 下一张卡片”时整体移到下一页
-      const next = slices[i + 1]
-      const nextH = next ? next.bottom - next.top : 0
-      if (
-        slice.isTitle &&
-        next &&
-        cursor > 0 &&
-        cursor + height + nextH > usableHeight &&
-        height + nextH <= usableHeight
-      ) {
-        pages.push([])
-        cursor = 0
-      } else if (cursor > 0 && cursor + height > usableHeight) {
-        pages.push([])
-        cursor = 0
-      }
-      pages[pages.length - 1].push({ slice, y: cursor })
-      cursor += height
-      continue
-    }
-
-    // 保底：单切片高于整页，内部按页硬切
-    let remaining = height
-    let chunkTop = slice.top
-    while (remaining > 0) {
-      if (cursor > 0) {
-        pages.push([])
-        cursor = 0
-      }
-      const chunkH = Math.min(remaining, usableHeight - cursor)
-      pages[pages.length - 1].push({ slice, y: cursor, chunkTop, chunkH })
-      chunkTop += chunkH
-      remaining -= chunkH
-      cursor += chunkH
-      if (remaining > 0) {
-        pages.push([])
-        cursor = 0
-      }
-    }
-  }
-
-  return pages
 }

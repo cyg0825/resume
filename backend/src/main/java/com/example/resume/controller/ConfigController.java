@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.*;
  * - 前台 GET /api/config 获取主题默认值、AI 开关等
  * - 后台 PUT /api/admin/config 修改配置（主题默认值在此配置）
  */
-@Tag(name = "11-站点配置", description = "站点标题、默认主题与 AI 开关")
+@Tag(name = "11-站点配置", description = "站点标题、默认主题、评论审核与 AI 开关")
 @RestController
 @RequestMapping("/api")
 @RequiredArgsConstructor
@@ -22,14 +22,14 @@ public class ConfigController {
     private final SiteConfigService siteConfigService;
 
     @Operation(summary = "获取站点配置【公开】",
-            description = "前台据此决定默认主题、是否显示 AI 入口等")
+            description = "前台据此决定默认主题、是否显示 AI 入口、评论审核提示等")
     @GetMapping("/config")
     public Result<SiteConfig> getConfig() {
         return Result.success(siteConfigService.getConfig());
     }
 
     @Operation(summary = "更新站点配置【JWT】",
-            description = "可修改站点标题、默认主题(default/dark/fresh)、AI 问答开关")
+            description = "可修改站点标题、默认主题(default/dark/fresh)、评论审核开关、AI 问答开关")
     @PutMapping("/admin/config")
     public Result<Void> update(@RequestBody SiteConfig config) {
         siteConfigService.update(config);

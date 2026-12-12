@@ -3,6 +3,7 @@ package com.example.resume.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.resume.dto.AiChatRequest;
+import com.example.resume.dto.AiSettings;
 import com.example.resume.entity.*;
 import com.example.resume.mapper.*;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -24,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * AI 智能问答服务：
  * 1. 以指定（或默认）简历版本的全部内容构建知识库；
- * 2. 携带同会话、同版本最近几轮历史，调用 OpenAI 兼容的大模型接口；
+ * 2. 携带同会话最近几轮历史，调用 OpenAI 兼容的大模型接口；
  * 3. 未配置 api-key 或调用失败时，降级为基于简历内容的本地关键词问答；
  * 4. 每轮问答写入 ai_chat_history，供后台管理。
  */
@@ -62,7 +63,7 @@ public class AiService {
     @Value("${app.ai.embed-url:}")
     private String embedUrl;
 
-    @Value("${app.ai.embed-model:}")
+    @Value("${app.ai.embed-model:BAAI/bge-large-zh-v1.5}")
     private String embedModel;
 
     @Value("${app.ai.embed-batch-size:16}")
@@ -97,6 +98,57 @@ public class AiService {
     }
 
     /**
+     * 应用后台保存的 AI 配置（热生效，无需重启）。
+     */
+    public void applySettings(AiSettings settings) {
+        if (settings == null) {
+            return;
+        }
+        if (settings.getApiUrl() != null && !settings.getApiUrl().isBlank()) {
+            this.apiUrl = settings.getApiUrl().trim();
+        }
+        if (settings.getApiKey() != null) {
+            this.apiKey = settings.getApiKey().trim();
+        }
+        if (settings.getModel() != null && !settings.getModel().isBlank()) {
+            this.model = settings.getModel().trim();
+        }
+        if (settings.getTimeout() != null && settings.getTimeout() > 0) {
+            this.timeout = settings.getTimeout();
+        }
+        if (settings.getEmbedUrl() != null) {
+            this.embedUrl = settings.getEmbedUrl().trim();
+        }
+        if (settings.getEmbedModel() != null && !settings.getEmbedModel().isBlank()) {
+            this.embedModel = settings.getEmbedModel().trim();
+        }
+        if (settings.getEmbedBatchSize() != null && settings.getEmbedBatchSize() > 0) {
+            this.embedBatchSize = settings.getEmbedBatchSize();
+        }
+        if (settings.getRetrieveTopK() != null && settings.getRetrieveTopK() > 0) {
+            this.retrieveTopK = settings.getRetrieveTopK();
+        }
+        // 模型或嵌入参数变了，缓存的知识库向量需要重建
+        vectorCache.clear();
+    }
+
+    /**
+     * 当前生效的配置，用于后台没有保存过时回显配置文件的默认值。
+     */
+    public AiSettings currentSettings() {
+        AiSettings settings = new AiSettings();
+        settings.setApiUrl(apiUrl);
+        settings.setApiKey(apiKey);
+        settings.setModel(model);
+        settings.setTimeout(timeout);
+        settings.setEmbedUrl(embedUrl);
+        settings.setEmbedModel(embedModel);
+        settings.setEmbedBatchSize(embedBatchSize);
+        settings.setRetrieveTopK(retrieveTopK);
+        return settings;
+    }
+
+    /**
      * 问答入口
      */
     public Map<String, Object> chat(AiChatRequest request) {
@@ -107,30 +159,28 @@ public class AiService {
 
         String answer;
         String source;
-        // 上下文回捞键带版本号：同一浏览器会话换版本时不复用上一版本的多轮记录。
-        // session_id 列宽 64，先把 sessionId 截短再拼后缀，避免后缀被截掉后不同版本重新并流
-        String versionSuffix = "#" + versionId;
-        String historyKey = sessionId.length() + versionSuffix.length() > 64
-                ? sessionId.substring(0, 64 - versionSuffix.length()) + versionSuffix
-                : sessionId + versionSuffix;
+        // 降级原因：配置是后台热更新的，模型名/超时配错时只能从降级原因里看出来
+        String fallbackReason = null;
         if (apiKey != null && !apiKey.isBlank()) {
             try {
                 // 先用向量嵌入做语义检索，只把最相关的知识块交给大模型
                 String context = retrieveContext(request.getQuestion(), versionId, knowledgeBase);
-                answer = callLlm(request.getQuestion(), context, historyKey);
+                answer = callLlm(request.getQuestion(), context, sessionId);
                 source = "llm";
             } catch (Exception e) {
                 log.warn("大模型调用失败，降级本地问答: {}", e.getMessage());
                 answer = localAnswer(request.getQuestion(), knowledgeBase, versionId);
                 source = "local";
+                fallbackReason = describeFailure(e);
             }
         } else {
             answer = localAnswer(request.getQuestion(), knowledgeBase, versionId);
             source = "local";
+            fallbackReason = "未配置 API Key，使用本地关键词问答";
         }
 
         AiChatHistory history = new AiChatHistory();
-        history.setSessionId(historyKey);
+        history.setSessionId(sessionId);
         history.setQuestion(request.getQuestion());
         history.setAnswer(answer);
         history.setSource(source);
@@ -140,7 +190,34 @@ public class AiService {
         result.put("sessionId", sessionId);
         result.put("answer", answer);
         result.put("source", source);
+        result.put("model", model);
+        if (fallbackReason != null) {
+            result.put("fallbackReason", fallbackReason);
+        }
         return result;
+    }
+
+    /**
+     * 把降级异常整理成一句可读的原因，供后台「连接测试」直接展示，
+     * 避免配置写错时只在日志里留痕、页面上却看不出为什么答的是本地内容。
+     */
+    private String describeFailure(Exception e) {
+        String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage().trim();
+        String reason;
+        if (e instanceof java.net.http.HttpTimeoutException || message.toLowerCase().contains("timed out")) {
+            long seconds = Math.max(1, timeout / 1000);
+            reason = "请求超时：模型 " + model + " 在 " + seconds
+                    + " 秒内没有响应，建议把超时调到 20 秒以上，或换成响应更快的模型";
+        } else if (message.contains("401") || message.contains("403")) {
+            reason = "接口鉴权失败，请检查 API Key：" + message;
+        } else if (message.contains("404") || message.contains("model_not_found")) {
+            reason = "模型不可用，请检查问答模型名称：" + message;
+        } else if (message.contains("429")) {
+            reason = "接口限流或额度不足：" + message;
+        } else {
+            reason = message;
+        }
+        return reason.length() > 300 ? reason.substring(0, 300) + "…" : reason;
     }
 
     /**
@@ -234,7 +311,7 @@ public class AiService {
         List<Portfolio> portfolios = ownerName != null
                 ? portfolioMapper.selectList(new LambdaQueryWrapper<Portfolio>()
                         .eq(Portfolio::getOwnerName, ownerName)
-                        .orderByAsc(Portfolio::getSort).orderByAsc(Portfolio::getId))
+                        .orderByAsc(Portfolio::getSort).orderByDesc(Portfolio::getId))
                 : Collections.emptyList();
         if (!portfolios.isEmpty()) {
             sb.append("【作品集】\n");
@@ -392,7 +469,7 @@ public class AiService {
         return chunks;
     }
 
-    /** 调用 Embedding 接口，批量获取文本向量（按 embed-batch-size 分批） */
+    /** 调用硅基流动 /embeddings，批量获取文本向量（按 embed-batch-size 分批） */
     private List<float[]> embedTexts(List<String> texts) throws Exception {
         List<float[]> result = new ArrayList<>(Collections.nCopies(texts.size(), new float[0]));
         for (int start = 0; start < texts.size(); start += Math.max(1, embedBatchSize)) {
@@ -482,7 +559,7 @@ public class AiService {
     /**
      * 调用 OpenAI 兼容 Chat Completions 接口
      */
-    private String callLlm(String question, String knowledgeBase, String historyKey) throws Exception {
+    private String callLlm(String question, String knowledgeBase, String sessionId) throws Exception {
         List<Map<String, String>> messages = new ArrayList<>();
 
         java.time.LocalDate today = java.time.LocalDate.now();
@@ -501,10 +578,10 @@ public class AiService {
                 + "简历知识库：\n" + knowledgeBase);
         messages.add(system);
 
-        // 追加同会话、同版本的历史，实现多轮对话
+        // 追加同会话历史，实现多轮对话
         List<AiChatHistory> histories = chatHistoryMapper.selectList(
                 new LambdaQueryWrapper<AiChatHistory>()
-                        .eq(AiChatHistory::getSessionId, historyKey)
+                        .eq(AiChatHistory::getSessionId, sessionId)
                         .orderByDesc(AiChatHistory::getId)
                         .last("LIMIT " + HISTORY_LIMIT));
         Collections.reverse(histories);
@@ -588,7 +665,7 @@ public class AiService {
 
         // 4. 荣誉证书
         if (containsAny(ql, "荣誉", "证书", "获奖", "奖项", "奖学金", "竞赛", "比赛",
-                "奖状", "颁奖", "名次", "等次", "几等", "志愿者", "拿过什么奖")) {
+                "奖状", "颁奖", "名次", "等次", "几等", "蓝桥", "三杯", "志愿者", "拿过什么奖")) {
             String section = extractSection(knowledgeBase, "【荣誉证书】");
             return section.isBlank() ? "暂未维护荣誉证书信息。" : section;
         }
@@ -601,8 +678,8 @@ public class AiService {
         }
 
         // 6. 项目 / 作品
-        if (containsAny(ql, "项目", "作品", "做过", "实践项目", "负责过",
-                "博客", "大屏", "编辑器", "小程序")) {
+        if (containsAny(ql, "项目", "作品", "做过", "实践项目", "负责过", "八段锦",
+                "文件夹相机", "选课", "内容管理", "小程序")) {
             String projects = extractSection(knowledgeBase, "【项目经历】");
             String portfolios = extractSection(knowledgeBase, "【作品集】");
             String result = projects + (portfolios.isBlank() ? "" : "\n" + portfolios);
@@ -619,7 +696,7 @@ public class AiService {
 
         // 8. 教育背景
         if (containsAny(ql, "教育", "毕业", "学校", "学历", "专业", "大学", "学院",
-                "本科", "课程", "上学", "读书")) {
+                "本科", "课程", "上学", "读书", "新乡工程")) {
             return extractSection(knowledgeBase, "【教育经历】");
         }
 
@@ -672,13 +749,13 @@ public class AiService {
     private String greetingAnswer(String name, Profile profile) {
         String title = profile != null ? nullToEmpty(profile.getJobTitle()) : "";
         return "你好！我是 " + name + " 的简历助手"
-                + (title.isBlank() ? "" : "，求职意向是「" + title + "」") + "。\n"
-                + "关于教育背景、实习与项目经历、技能特长、荣誉证书、联系方式都可以直接问，例如：\n"
+                + (title.isBlank() ? "" : "，她的求职意向是「" + title + "」") + "。\n"
+                + "关于她的教育背景、实习与项目经历、技能特长、荣誉证书、联系方式都可以直接问我，例如：\n"
                 + "- 实习期间主要做什么？\n"
-                + "- 掌握哪些技能？\n"
+                + "- 会用哪些测试工具？\n"
                 + "- 做过哪些项目？\n"
                 + "- 获得过哪些奖项？\n"
-                + "- 什么时候毕业？怎么联系？";
+                + "- 什么时候毕业？怎么联系她？";
     }
 
     /** 最终兜底：简历速览，确保任何问题都返回实质内容 */
@@ -711,7 +788,7 @@ public class AiService {
         if (!honors.isBlank()) {
             sb.append('\n').append(honors).append('\n');
         }
-        sb.append("\n你可以换个问法试试，比如：实习期间负责什么？掌握哪些技能？获得过什么奖项？怎么联系？");
+        sb.append("\n你可以换个问法试试，比如：实习期间负责什么？用过哪些测试工具？获得过什么奖项？怎么联系她？");
         return sb.toString();
     }
 

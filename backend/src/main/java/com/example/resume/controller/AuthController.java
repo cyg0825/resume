@@ -4,29 +4,30 @@ import com.example.resume.common.Result;
 import com.example.resume.dto.LoginRequest;
 import com.example.resume.service.AuthService;
 import com.example.resume.vo.LoginVO;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
-import org.springframework.web.bind.annotation.*;
+import lombok.Generated;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
-@Tag(name = "01-认证管理", description = "管理员登录获取 JWT、退出登录")
 @RestController
-@RequestMapping("/api/auth")
-@RequiredArgsConstructor
+@RequestMapping({"/api/auth"})
 public class AuthController {
+   private final AuthService authService;
 
-    private final AuthService authService;
+   @PostMapping({"/login"})
+   public Result<LoginVO> login(@Valid @RequestBody LoginRequest request) {
+      return Result.success(this.authService.login(request));
+   }
 
-    @Operation(summary = "管理员登录", description = "用户名密码校验成功后签发 JWT，账号由 app.admin.* 配置")
-    @PostMapping("/login")
-    public Result<LoginVO> login(@Valid @RequestBody LoginRequest request) {
-        return Result.success(authService.login(request));
-    }
+   @PostMapping({"/logout"})
+   public Result<Void> logout() {
+      return Result.success();
+   }
 
-    @Operation(summary = "退出登录", description = "无状态 JWT 由前端丢弃 token 即可，接口保留用于统一交互")
-    @PostMapping("/logout")
-    public Result<Void> logout() {
-        return Result.success();
-    }
+   @Generated
+   public AuthController(final AuthService authService) {
+      this.authService = authService;
+   }
 }
