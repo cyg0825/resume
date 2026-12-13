@@ -249,13 +249,20 @@ public class AiService {
                 .orderByAsc(Education::getSort).orderByDesc(Education::getStartDate));
         if (!educations.isEmpty()) {
             sb.append("【教育经历】\n");
+            java.time.LocalDate today = java.time.LocalDate.now();
             for (Education e : educations) {
                 sb.append("- ").append(nullToEmpty(e.getSchool()))
                         .append(' ').append(nullToEmpty(e.getMajor()))
                         .append(' ').append(nullToEmpty(e.getDegree()))
                         .append("（").append(dateText(e.getStartDate())).append('~')
-                        .append(dateText(e.getEndDate())).append("）")
-                        .append(nullToEmpty(e.getDescription())).append('\n');
+                        .append(dateText(e.getEndDate())).append("）");
+                // 用系统当前日期判断毕业状态，把结论直接写进知识库，
+                // 避免大模型/本地问答自行推理时把已过的日期仍说成“预计毕业”。
+                String graduation = graduationStatus(e.getEndDate(), today);
+                if (!graduation.isBlank()) {
+                    sb.append("【").append(graduation).append("】");
+                }
+                sb.append(nullToEmpty(e.getDescription())).append('\n');
             }
         }
 
@@ -562,19 +569,16 @@ public class AiService {
     private String callLlm(String question, String knowledgeBase, String sessionId) throws Exception {
         List<Map<String, String>> messages = new ArrayList<>();
 
-        java.time.LocalDate today = java.time.LocalDate.now();
-        String todayText = today.getYear() + "年" + today.getMonthValue() + "月" + today.getDayOfMonth() + "日";
-
         Map<String, String> system = new LinkedHashMap<>();
         system.put("role", "system");
         system.put("content", "你是部署在个人简历网站上的智能助理，只能依据下面提供的简历知识库回答访客问题。"
                 + "回答使用简体中文，语气友好专业；如果知识库中没有相关信息，要如实说明，不要编造。\n\n"
                 + "【时间判断规则，必须严格遵守】\n"
-                + "1. 当前日期是 " + todayText + "，回答涉及毕业、在校、工作年限、年龄等时间相关问题时，"
-                + "必须以当前日期为基准推算，不要假设其他时间。\n"
-                + "2. 知识库中教育经历的结束日期即毕业时间；只要毕业日期早于或等于当前日期，就应回答“已经毕业”，"
-                + "并明确毕业院校与时间；毕业日期晚于当前日期时才回答“尚未毕业/在读”。\n"
-                + "3. 简历正文中若出现“预计毕业”“将于……毕业”等表述，但所述日期已过，以实际日期为准，按已毕业回答。\n\n"
+                + "1. 知识库中每条教育经历都已标注毕业状态结论（形如【已于 XXXX 年 X 月毕业】或【预计 XXXX 年 X 月毕业，在读】），"
+                + "该结论由系统根据当前日期自动生成。回答毕业、在校等问题时，必须直接采用该标注结论，"
+                + "不得自行根据日期推算，也不要使用“预计毕业”去描述已标注为“已毕业”的经历。\n"
+                + "2. 若标注为“已毕业”/“已于……毕业”，就明确回答“已经毕业”，并给出毕业院校与时间；"
+                + "只有标注为“在读/尚未毕业/预计毕业”时才回答尚未毕业。\n\n"
                 + "简历知识库：\n" + knowledgeBase);
         messages.add(system);
 
@@ -955,6 +959,23 @@ public class AiService {
 
     private String dateText(java.time.LocalDate date) {
         return date == null ? "至今" : date.toString();
+    }
+
+    /**
+     * 根据教育经历的结束日期与系统当前日期，生成明确的毕业状态结论。
+     * 结束日期为空视为在读；结束日期早于/等于今天视为已毕业；晚于今天视为在读。
+     * 返回的结论会写进知识库，使 AI 无需自行推算日期即可正确作答。
+     */
+    private String graduationStatus(java.time.LocalDate endDate, java.time.LocalDate today) {
+        if (endDate == null) {
+            return "在读，尚未毕业";
+        }
+        if (!endDate.isAfter(today)) {
+            java.time.YearMonth ym = java.time.YearMonth.from(endDate);
+            return "已于 " + ym.getYear() + " 年 " + ym.getMonthValue() + " 月毕业（已毕业，非在读）";
+        }
+        java.time.YearMonth ym = java.time.YearMonth.from(endDate);
+        return "预计 " + ym.getYear() + " 年 " + ym.getMonthValue() + " 月毕业（在读，尚未毕业）";
     }
 
     private String nullToEmpty(String value) {
