@@ -104,6 +104,9 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 700,
     title: '个人简历',
+    icon: app.isPackaged
+      ? path.join(process.resourcesPath, 'icon.png')
+      : path.join(__dirname, '../build/icon.png'),
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,

@@ -35,6 +35,7 @@
   "build": {
     "appId": "com.resume.app",
     "productName": "个人简历",
+    "icon": "build/icon.png",
     "directories": {
       "output": "release"
     },
@@ -46,6 +47,10 @@
       {
         "from": "../backend/target/resume-backend.jar",
         "to": "backend/resume-backend.jar"
+      },
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
       }
     ],
     "mac": {
